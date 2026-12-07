@@ -655,6 +655,40 @@ Com<ID2D1Bitmap> ToD2D(ID2D1RenderTarget* rt, const Image& im) {
     return b;
 }
 
+bool TiledBitmap::Build(ID2D1RenderTarget* rt, const Image& im, int maxSide) {
+    Reset();
+    if (!rt || im.empty()) return false;
+    if (auto* dc = rt) maxSide = std::min<int>(maxSide, (int)dc->GetMaximumBitmapSize());
+    maxSide = std::max(256, maxSide);
+    w = im.w;
+    h = im.h;
+    for (int y = 0; y < im.h; y += maxSide)
+        for (int x = 0; x < im.w; x += maxSide) {
+            RECT r{x, y, std::min(im.w, x + maxSide), std::min(im.h, y + maxSide)};
+            Tile t{r, (r.right - r.left == im.w && r.bottom - r.top == im.h) ? ToD2D(rt, im) : ToD2D(rt, Crop(im, r))};
+            if (!t.bmp) { Reset(); return false; }
+            tiles.push_back(std::move(t));
+        }
+    return true;
+}
+
+void TiledBitmap::Draw(ID2D1RenderTarget* rt, const D2D1_RECT_F& dest, const D2D1_RECT_F* src, float opacity, int interp) const {
+    if (!rt || tiles.empty() || w <= 0 || h <= 0) return;
+    D2D1_RECT_F s = src ? *src : D2D1::RectF(0, 0, (float)w, (float)h);
+    float sw = s.right - s.left, sh = s.bottom - s.top;
+    if (sw <= 0 || sh <= 0) return;
+    float kx = (dest.right - dest.left) / sw, ky = (dest.bottom - dest.top) / sh;
+    for (auto& t : tiles) {
+        // 이 조각과 src가 겹치는 곳
+        float l = std::max(s.left, (float)t.r.left), tp = std::max(s.top, (float)t.r.top);
+        float r = std::min(s.right, (float)t.r.right), b = std::min(s.bottom, (float)t.r.bottom);
+        if (r <= l || b <= tp) continue;
+        D2D1_RECT_F d = D2D1::RectF(dest.left + (l - s.left) * kx, dest.top + (tp - s.top) * ky, dest.left + (r - s.left) * kx, dest.top + (b - s.top) * ky);
+        D2D1_RECT_F ts = D2D1::RectF(l - t.r.left, tp - t.r.top, r - t.r.left, b - t.r.top);
+        rt->DrawBitmap(t.bmp.Get(), d, opacity, (D2D1_BITMAP_INTERPOLATION_MODE)interp, ts);
+    }
+}
+
 // ── SHA-256 ──
 std::string Sha256Hex(const void* data, size_t n) {
     BCRYPT_ALG_HANDLE alg = nullptr;

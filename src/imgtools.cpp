@@ -206,9 +206,9 @@ img::Image EvidenceBand(const img::Image& src, const store::Meta& m, const std::
     for (size_t i = 0; i < lines.size(); ++i) {
         annot::Shape t;
         t.kind = annot::Tool::Text;
-        bool small = i + 1 == lines.size() && !sha.empty();
-        t.fontSize = small ? fs * 0.85f : fs;
-        t.color = small ? 0x8B95A1 : 0x333D4B;
+        bool hashLine = i + 1 == lines.size() && !sha.empty();
+        t.fontSize = hashLine ? fs * 0.85f : fs;
+        t.color = hashLine ? 0x8B95A1 : 0x333D4B;
         t.text = Fit(lines[i], t.fontSize, src.w - pad * 2.f);
         t.pts = {{(float)pad, src.h + pad + lh * i}};
         d.shapes.push_back(t);

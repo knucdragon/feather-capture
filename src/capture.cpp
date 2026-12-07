@@ -5,6 +5,7 @@
 #include <shellscalingapi.h>
 #include <uiautomation.h>
 #include <thread>
+#include <future>
 
 namespace cap {
 
@@ -185,13 +186,16 @@ std::shared_ptr<Snapshot> Take(bool hideIcons, bool withCursor) {
     EnumCtx c{&s->windows, GetCurrentProcessId(), nullptr, 0};
     EnumWindows(EnumTop, (LPARAM)&c);
     // 주소는 뒤에서 (UI 자동화는 몇백 밀리초 걸릴 수 있음)
+    // std::async의 future는 마지막 참조가 사라질 때 작업이 끝나길 기다리므로, 약속(promise)과 떼어 낸 스레드를 씀
     HWND fg = s->foreground;
-    s->url = std::async(std::launch::async, [fg]() {
-                 CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-                 std::wstring u = BrowserUrl(fg);
-                 CoUninitialize();
-                 return u;
-             }).share();
+    auto prom = std::make_shared<std::promise<std::wstring>>();
+    s->url = prom->get_future().share();
+    std::thread([fg, prom]() {
+        HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        std::wstring u = BrowserUrl(fg);
+        if (SUCCEEDED(hr)) CoUninitialize();
+        prom->set_value(u);
+    }).detach();
     return s;
 }
 

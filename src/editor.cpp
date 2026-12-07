@@ -150,7 +150,7 @@ public:
     }
     void BaseChanged(bool refit = false) {
         ++baseRev_;
-        bmp_.Reset();
+        tiles_.Reset();
         painter_.Reset();
         ia_.selected = -1;
         if (refit) Fit();
@@ -321,7 +321,7 @@ public:
             doc.nextNumber = 1;
             doc.ClearHistory();
             ++baseRev_;
-            bmp_.Reset();
+            tiles_.Reset();
             painter_.Reset();
             seenRev_ = doc.rev;
             Fit();
@@ -884,21 +884,21 @@ public:
     }
     void AfterHistory() {
         ++baseRev_;
-        bmp_.Reset();
+        tiles_.Reset();
         painter_.Reset();
         ia_.selected = -1;
         OnDocChanged();
     }
 
     // ── 그리기 ──
-    Com<ID2D1Bitmap> bmp_;
+    img::TiledBitmap tiles_;
     Com<ID2D1BitmapBrush> checker_;
     annot::Painter painter_;
     annot::Interaction ia_;
     int hoverLine_ = -1;
     D2D1_POINT_2F mouseImg_{};
 
-    void OnDeviceLost() override { bmp_.Reset(); checker_.Reset(); painter_.Reset(); }
+    void OnDeviceLost() override { tiles_.Reset(); checker_.Reset(); painter_.Reset(); }
 
     void EnsureChecker(ID2D1DeviceContext* dc) {
         if (checker_) return;
@@ -917,7 +917,7 @@ public:
         D2D1_RECT_F cv = Canvas();
         Fill(cv, IsDark() ? 0x141418 : 0xE9ECEF);
         if (!doc.base.empty()) {
-            if (!bmp_) bmp_ = img::ToD2D(dc, doc.base);
+            if (tiles_.empty()) tiles_.Build(dc, doc.base);
             D2D1_POINT_2F o = Origin();
             float k = K();
             D2D1_RECT_F ir = D2D1::RectF(o.x, o.y, o.x + doc.base.w * k, o.y + doc.base.h * k);
@@ -926,7 +926,7 @@ public:
             FillRound(D2D1::RectF(ir.left - 1, ir.top + 1, ir.right + 1, ir.bottom + 3), 2, 0x000000, 0.12f);
             EnsureChecker(dc);
             if (checker_) dc->FillRectangle(ir, checker_.Get());
-            if (bmp_) dc->DrawBitmap(bmp_.Get(), ir, 1.f, zoom_ >= 2.f ? D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            tiles_.Draw(dc, ir, nullptr, 1.f, zoom_ >= 2.f ? D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             D2D1_MATRIX_3X2_F old;
             dc->GetTransform(&old);
             dc->SetTransform(D2D1::Matrix3x2F::Scale(k, k) * D2D1::Matrix3x2F::Translation(o.x, o.y) * old);

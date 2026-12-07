@@ -694,16 +694,17 @@ void Lib::Act(int id) {
         std::wstring path = util::Join(dir, util::UniqueName(dir, stem + L".pdf", false));
         std::vector<std::wstring> ordered(files.rbegin(), files.rend());
         std::vector<img::Image> pages;
-        std::string csv = "\xEF\xBB\xBF" "번호,파일,캡처 시각,앱,창 제목,주소,SHA-256\r\n";
+        std::string csv = "\xEF\xBB\xBF" "번호,파일,캡처 시각,앱,창 제목,주소,SHA-256(파일),SHA-256(그림 점)\r\n";
         int n = 0;
         for (auto& f : ordered) {
             img::Image im;
             if (!img::Load(f, im)) continue;
+            std::string pixSha = fx::PixelSha(im);
             pages.push_back(std::move(im));
             const Item* it = ItemOf(f);
             auto q = [](const std::wstring& s) { std::string u = util::ToUtf8(s), o = "\""; for (char ch : u) { if (ch == '"') o += "\"\""; else o += ch; } return o + "\""; };
             csv += std::to_string(++n) + "," + q(util::FileName(f)) + "," + q(it ? store::FormatTime(it->rec.capturedAt, L"yyyy-MM-dd HH:mm:ss") : L"") + "," +
-                   q(it ? it->rec.app : L"") + "," + q(it ? it->rec.title : L"") + "," + q(it ? it->rec.url : L"") + "," + img::Sha256File(f) + "\r\n";
+                   q(it ? it->rec.app : L"") + "," + q(it ? it->rec.title : L"") + "," + q(it ? it->rec.url : L"") + "," + img::Sha256File(f) + "," + pixSha + "\r\n";
         }
         if (!docs::WritePdf(path, pages)) { ui::Info(hwnd_, L"PDF를 만들지 못함", path, true, L"26A0"); break; }
         std::wstring csvPath = util::StripExtension(path) + L"_SHA-256.csv";

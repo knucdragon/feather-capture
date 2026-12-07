@@ -183,6 +183,9 @@ std::wstring SaveCapture(const img::Image& im, const Meta& mIn, bool* fallback) 
         if (fallback) *fallback = true;
     }
     Register(path, im, m, data);
+    // 같은 이름의 예전 기록(밖에서 지운 파일)이 남아 있어도 새 캡처로 시작
+    idx::SetOriginal(path, L"");
+    idx::SetOcr(path, idx::OcrPending, L"", L"", "");
     ocrq::Enqueue(path, true);
     return path;
 }
@@ -203,7 +206,7 @@ bool SaveEdited(const std::wstring& path, const img::Image& im) {
     if (im.empty() || path.empty()) return false;
     // 처음 고칠 때 원본 보관
     if (OriginalOf(path).empty() && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
-        std::wstring key = util::ToUtf8(path).empty() ? L"x" : util::FromUtf8(img::Sha256Hex(path.data(), path.size() * 2).substr(0, 16));
+        std::wstring key = util::FromUtf8(img::Sha256Hex(path.data(), path.size() * sizeof(wchar_t)).substr(0, 16));
         std::wstring orig = util::Join(OriginalsDir(), key + L"." + util::Lower(util::Extension(path)));
         if (CopyFileW(path.c_str(), orig.c_str(), FALSE)) idx::SetOriginal(path, orig);
     }

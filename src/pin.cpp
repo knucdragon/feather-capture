@@ -140,18 +140,17 @@ public:
     }
 
 protected:
-    Com<ID2D1Bitmap> bmp_;
+    img::TiledBitmap bmp_;
     bool dragging_ = false, selecting_ = false, hover_ = false;
     POINT dragFrom_{};
 
     void OnDeviceLost() override { bmp_.Reset(); }
 
     void OnPaint(ID2D1DeviceContext* dc) override {
-        if (!bmp_) bmp_ = img::ToD2D(dc, image);
+        if (bmp_.empty()) bmp_.Build(dc, image);
         float W = ClientW(), H = ClientH();
-        if (bmp_)
-            dc->DrawBitmap(bmp_.Get(), D2D1::RectF(0, 0, W, H), 1.f,
-                           zoom >= 2.f ? D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+        bmp_.Draw(dc, D2D1::RectF(0, 0, W, H), nullptr, 1.f,
+                  zoom >= 2.f ? D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
         // 고른 글자
         if (textMode && ocrDone && selA >= 0 && selB >= 0) {
             int a = std::min(selA, selB), b = std::max(selA, selB);

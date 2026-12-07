@@ -1,11 +1,10 @@
 // 그림 다루기: 화면 찍기, 자르기·크기 바꾸기, 파일 읽기·쓰기(WIC), 클립보드, PNG 안 글자 기록(iTXt), SHA-256
 #pragma once
 #include "common.h"
+#include <d2d1.h>
 #include <string>
 #include <vector>
 
-struct ID2D1RenderTarget;
-struct ID2D1Bitmap;
 
 namespace img {
 
@@ -69,6 +68,19 @@ bool FromClipboard(Image& out);
 // 그리기용
 HBITMAP ToHBitmap(const Image& im);
 Com<ID2D1Bitmap> ToD2D(ID2D1RenderTarget* rt, const Image& im);
+
+// 아주 긴 그림(스크롤 캡처)도 그릴 수 있게 조각으로 나눈 비트맵 (Direct2D 비트맵 한 장의 최대 크기를 넘지 않게)
+struct TiledBitmap {
+    struct Tile { RECT r; Com<ID2D1Bitmap> bmp; };
+    std::vector<Tile> tiles;
+    int w = 0, h = 0;
+    bool Build(ID2D1RenderTarget* rt, const Image& im, int maxSide = 4096);
+    // src(그림 좌표)를 dest에 그림. src를 비우면 그림 전체
+    void Draw(ID2D1RenderTarget* rt, const D2D1_RECT_F& dest, const D2D1_RECT_F* src = nullptr, float opacity = 1.f,
+              int interpolation = 1 /*D2D1_BITMAP_INTERPOLATION_MODE_LINEAR*/) const;
+    bool empty() const { return tiles.empty(); }
+    void Reset() { tiles.clear(); w = h = 0; }
+};
 
 // 해시
 std::string Sha256Hex(const void* data, size_t n);

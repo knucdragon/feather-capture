@@ -88,9 +88,9 @@ protected:
     // ── 그리기 ──
     void OnPaint(ID2D1DeviceContext* dc) override {
         const auto& im = snap_->img;
-        if (!bg_) bg_ = img::ToD2D(dc, im);
+        if (bg_.empty()) bg_.Build(dc, im);
         D2D1_RECT_F full = D2D1::RectF(0, 0, (float)im.w, (float)im.h);
-        if (bg_) dc->DrawBitmap(bg_.Get(), full, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+        bg_.Draw(dc, full, nullptr, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
         // 그린 것
         RECT clip = HasSel() ? sel_ : RECT{0, 0, im.w, im.h};
         dc->PushAxisAlignedClip(D2D1::RectF((float)clip.left, (float)clip.top, (float)clip.right, (float)clip.bottom), D2D1_ANTIALIAS_MODE_ALIASED);
@@ -113,7 +113,7 @@ protected:
         // 다중 영역 (이미 고른 곳)
         for (auto& m : multi_) {
             D2D1_RECT_F r = D2D1::RectF((float)m.left, (float)m.top, (float)m.right, (float)m.bottom);
-            if (bg_) dc->DrawBitmap(bg_.Get(), r, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, r);
+            bg_.Draw(dc, r, &r, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
             Stroke(r, 0x3182F6, 2.f);
         }
         const auto& c = gfx::C();
@@ -225,7 +225,7 @@ protected:
     }
 
     void DrawLoupe(ID2D1DeviceContext* dc) {
-        if (!bg_) return;
+        if (bg_.empty()) return;
         const int N = 15;                // 15×15 점
         float zoom = 8.f * u_, size = N * zoom;
         float x = mouse_.x + 24 * u_, y = mouse_.y + 24 * u_;
@@ -239,7 +239,7 @@ protected:
         D2D1_RECT_F src = D2D1::RectF((float)mouse_.x - N / 2, (float)mouse_.y - N / 2, (float)mouse_.x + N / 2 + 1, (float)mouse_.y + N / 2 + 1);
         dc->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_ALIASED);
         Fill(box, 0x000000);
-        dc->DrawBitmap(bg_.Get(), box, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, src);
+        bg_.Draw(dc, box, &src, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
         // 가운데 점 표시
         float cx = x + (N / 2) * zoom, cy = y + (N / 2) * zoom;
         Fill(D2D1::RectF(x, cy + zoom / 2 - 0.5f, x + size, cy + zoom / 2 + 0.5f), 0x3182F6, 0.5f);
@@ -284,7 +284,7 @@ protected:
         struct Item { int id; std::wstring tip; bool sep; };
         std::vector<Item> items;
         using T = annot::Tool;
-        for (T t : {T::Rect, T::Ellipse, T::Arrow, T::Line, T::Pen, T::Marker, T::Text, T::Number, T::Mosaic, T::Blur})
+        for (T t : {T::Rect, T::Ellipse, T::Arrow, T::Line, T::Pen, T::Marker, T::Text, T::Number, T::Mosaic, T::Blur, T::Ruler})
             items.push_back({BToolFirst + (int)t, annot::ToolName(t), false});
         items.push_back({0, L"", true});
         items.push_back({BUndo, L"되돌리기 (Ctrl+Z)", false});
@@ -379,6 +379,7 @@ protected:
                     Fill(D2D1::RectF(cx - s + i * s * 0.67f, cy - s + j * s * 0.67f, cx - s + (i + 1) * s * 0.67f - 1, cy - s + (j + 1) * s * 0.67f - 1),
                          col, (i + j) % 2 ? 0.35f : 0.9f);
             break;
+        case T::Ruler: Emoji(L"1F4CF", D2D1::RectF(cx - 10 * u_, cy - 10 * u_, cx + 10 * u_, cy + 10 * u_)); break;
         case T::Blur:
             dc_->FillEllipse(D2D1::Ellipse({cx, cy}, s, s), Brush(col, 0.25f));
             dc_->FillEllipse(D2D1::Ellipse({cx, cy}, s * 0.62f, s * 0.62f), Brush(col, 0.45f));
@@ -827,7 +828,7 @@ protected:
             if (InBars(p)) return;
             if (ia_.Draws() && PtInRect(&sel_, p)) { ia_.Down(Pt(p), (keys & MK_SHIFT) != 0); return; }
             int h = HandleAt(p);
-            if (h >= 0) { state_ = State::Resizing; handle_ = h; anchor_ = sel_; return; }
+            if (h >= 0) { state_ = State::Resizing; handle_ = h; anchor_ = sel_; lassoBase_ = lasso_; return; }
             if (PtInRect(&sel_, p)) {
                 // 도형을 누르면 옮김, 아니면 고른 곳을 옮김
                 ia_.tool = annot::Tool::None;
@@ -838,7 +839,13 @@ protected:
                 return;
             }
             if (ctrl || purpose_ == Purpose::Multi) { multi_.push_back(sel_); }
-            // 밖을 끌면 새로 고름
+            else {
+                // 밖을 끌면 새로 고름 (앞에서 그린 것은 지움)
+                doc_.shapes.clear();
+                doc_.nextNumber = 1;
+                doc_.ClearHistory();
+                lasso_.clear();
+            }
             state_ = State::Select;
         }
         if (state_ != State::Select) return;
@@ -871,7 +878,8 @@ protected:
             break;
         case State::Drag:
             if (std::abs(p.x - down_.x) > 3 || std::abs(p.y - down_.y) > 3) dragged_ = true;
-            sel_ = {down_.x, down_.y, p.x + (p.x >= down_.x ? 1 : 0), p.y + (p.y >= down_.y ? 1 : 0)};
+            // 늘 바른 네모로 (위·왼쪽으로 끌어도 어둡게 칠하기·크기 표시가 맞도록)
+            sel_ = {std::min(down_.x, p.x), std::min(down_.y, p.y), std::max(down_.x, p.x) + 1, std::max(down_.y, p.y) + 1};
             Invalidate();
             break;
         case State::Lasso: {
@@ -889,9 +897,12 @@ protected:
             if (r.top < 0) OffsetRect(&r, 0, -r.top);
             if (r.right > W) OffsetRect(&r, W - r.right, 0);
             if (r.bottom > H) OffsetRect(&r, 0, H - r.bottom);
-            // 그린 것도 함께 옮김
+            // 그린 것·자유형 선도 함께 옮김
             int mx = r.left - sel_.left, my = r.top - sel_.top;
-            if (mx || my) for (auto& s : doc_.shapes) s.Offset((float)mx, (float)my);
+            if (mx || my) {
+                for (auto& s : doc_.shapes) s.Offset((float)mx, (float)my);
+                for (auto& q : lasso_) { q.x += mx; q.y += my; }
+            }
             sel_ = r;
             Layout();
             Invalidate();
@@ -908,6 +919,13 @@ protected:
             case 5: r.bottom = p.y; break;
             case 6: r.left = p.x; r.bottom = p.y; break;
             case 7: r.left = p.x; break;
+            }
+            r = {std::min(r.left, r.right), std::min(r.top, r.bottom), std::max(r.left, r.right), std::max(r.top, r.bottom)};
+            // 자유형 선은 새 크기에 맞춰 늘이고 줄임
+            if (!lasso_.empty() && !lassoBase_.empty() && anchor_.right > anchor_.left && anchor_.bottom > anchor_.top) {
+                float kx = (float)(r.right - r.left) / (anchor_.right - anchor_.left), ky = (float)(r.bottom - r.top) / (anchor_.bottom - anchor_.top);
+                for (size_t i = 0; i < lasso_.size() && i < lassoBase_.size(); ++i)
+                    lasso_[i] = {r.left + (lassoBase_[i].x - anchor_.left) * kx, r.top + (lassoBase_[i].y - anchor_.top) * ky};
             }
             sel_ = r;
             Invalidate();
@@ -984,7 +1002,11 @@ protected:
             int dx = vk == VK_LEFT ? -1 : vk == VK_RIGHT ? 1 : 0, dy = vk == VK_UP ? -1 : vk == VK_DOWN ? 1 : 0;
             if (state_ == State::Adjust) {
                 if (shift) { sel_.right = std::max(sel_.left + 1, sel_.right + dx); sel_.bottom = std::max(sel_.top + 1, sel_.bottom + dy); }
-                else { OffsetRect(&sel_, dx, dy); for (auto& s : doc_.shapes) s.Offset((float)dx, (float)dy); }
+                else {
+                    OffsetRect(&sel_, dx, dy);
+                    for (auto& s : doc_.shapes) s.Offset((float)dx, (float)dy);
+                    for (auto& q : lasso_) { q.x += dx; q.y += dy; }
+                }
                 NormalizeSel();
                 Layout();
             } else {
@@ -1023,6 +1045,7 @@ protected:
         case 'N': SetTool(T::Number); return true;
         case 'M': SetTool(T::Mosaic); return true;
         case 'B': SetTool(T::Blur); return true;
+        case 'U': SetTool(T::Ruler); return true;
         }
         return false;
     }
@@ -1033,7 +1056,7 @@ protected:
     State state_ = State::Select;
     RECT sel_{}, hover_{}, anchor_{};
     std::vector<RECT> multi_;
-    std::vector<D2D1_POINT_2F> lasso_;
+    std::vector<D2D1_POINT_2F> lasso_, lassoBase_;
     POINT mouse_{}, down_{};
     bool dragged_ = false, multiPending_ = false;
     int handle_ = -1;
@@ -1042,7 +1065,7 @@ protected:
     annot::Doc doc_;
     annot::Interaction ia_;
     annot::Painter painter_;
-    Com<ID2D1Bitmap> bg_;
+    img::TiledBitmap bg_;
     Com<ID2D1SolidColorBrush> br_;
     ID2D1DeviceContext* brRt_ = nullptr;
     std::map<HWND, std::vector<RECT>> elements_;

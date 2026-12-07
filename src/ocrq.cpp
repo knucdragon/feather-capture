@@ -144,11 +144,30 @@ static void ScanDir(const std::wstring& dir, int depth) {
     FindClose(h);
 }
 
+static std::atomic<bool> scanning{false};
+static std::deque<std::wstring> scanDirs;   // mu로 지킴
+
 void ScanFolder(const std::wstring& dir) {
-    if (scanner.joinable()) scanner.join();
-    scanner = std::thread([dir] {
+    {
+        std::lock_guard<std::mutex> lk(mu);
+        for (auto& d : scanDirs) if (util::PathEquals(d, dir)) return;
+        scanDirs.push_back(dir);
+    }
+    // 이미 살피는 중이면 그 스레드가 이어서 처리 (화면 스레드를 막지 않음)
+    if (scanning.exchange(true)) return;
+    if (scanner.joinable()) scanner.join();   // 끝난 스레드라 바로 돌아옴
+    scanner = std::thread([] {
         CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        ScanDir(dir, 0);
+        for (;;) {
+            std::wstring d;
+            {
+                std::lock_guard<std::mutex> lk(mu);
+                if (scanDirs.empty() || stopping) { scanning = false; break; }
+                d = scanDirs.front();
+                scanDirs.pop_front();
+            }
+            ScanDir(d, 0);
+        }
         CoUninitialize();
     });
 }
