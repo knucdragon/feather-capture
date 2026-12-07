@@ -490,7 +490,7 @@ void SetupWindow::OnPaint(ID2D1DeviceContext*) {
         };
         tip(L"1F4F7", optPrtScn_ ? L"PrtScn · Ctrl+Shift+C" : L"Ctrl+Shift+C", L"영역 캡처 — 창·칸에 마우스를 올리고 누르기만 해도 됨");
         tip(L"1F4DC", L"Ctrl+Shift+S · Ctrl+Shift+O", L"스크롤 캡처 · 바로 글자 추출");
-        tip(L"1F5C2", L"Ctrl+Shift+L", L"보관함 — 그림 속 글자로 찾기, 깃털 찾기에서도 찾음");
+        tip(L"1F5C2", L"Ctrl+Shift+L", L"보관함 — 그림 속 글자로 찾기, 깃털파인더에서도 찾음");
         tip(L"1FAB6", L"알림 영역 아이콘", L"모든 캡처·도구·설정");
         Button(secondary, L"닫기", Finish, ui::BtnStyle::Normal);
         Button(primary, L"깃털 캡처 시작", Launch, ui::BtnStyle::Primary);

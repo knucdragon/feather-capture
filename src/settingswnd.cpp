@@ -191,7 +191,7 @@ public:
             break;
         case 3: {
             rows.push_back(Head(L"저장한 캡처 판독"));
-            rows.push_back(Tog(L"저장한 캡처의 글자 자동 판독", L"깃털 찾기와 보관함에서 그림 속 글자로 찾을 수 있게 됨", c.ocrEnabled));
+            rows.push_back(Tog(L"저장한 캡처의 글자 자동 판독", L"깃털파인더와 보관함에서 그림 속 글자로 찾을 수 있게 됨", c.ocrEnabled));
             rows.push_back(Tog(L"판독 결과를 PNG 안에도 기록", L"파일을 옮기거나 MYBOX로 다른 PC에 가도 글자 정보가 따라감", c.embedOcr));
             rows.push_back(Tog(L"저장 폴더의 예전 그림도 판독", L"뒤에서 천천히 진행함", c.ocrBacklog));
             rows.push_back(Head(L"바로 글자 추출"));
@@ -281,7 +281,7 @@ public:
         ui::DialogSpec spec;
         spec.emoji = L"1F4C2";
         spec.title = L"예전 캡처도 새 폴더로 옮길까?";
-        spec.body = L"옮기지 않아도 예전 캡처는 보관함·깃털 찾기에서 그대로 찾을 수 있음";
+        spec.body = L"옮기지 않아도 예전 캡처는 보관함·깃털파인더에서 그대로 찾을 수 있음";
         spec.buttons = {{2, L"그대로 두기"}, {1, L"옮기기", ui::BtnStyle::Primary}};
         spec.defaultId = 2;
         spec.cancelId = 2;
