@@ -10,6 +10,13 @@
 #include "../src/settings.h"
 #include "../src/gfx.h"
 #include "../src/util.h"
+#include "../src/annot.h"
+#include "../src/imgtools.h"
+#include "../src/hwp.h"
+#include "../src/pptx.h"
+#include "../src/translate.h"
+#include "../src/clip.h"
+#include "../src/qr.h"
 #include <cstdio>
 #include <cstring>
 
@@ -347,6 +354,123 @@ static void TestOcrEngine() {
 }
 #endif
 
+
+// AI 편집 모듈 (FeatherCaptureAI.dll 안의 함수를 직접 시험)
+extern "C" int FcAi_Version();
+extern "C" int FcAi_RemoveBackground(uint32_t* px, int w, int h, int tol);
+extern "C" int FcAi_Upscale2x(const uint32_t* src, int w, int h, uint32_t* dst);
+extern "C" int FcAi_Inpaint(uint32_t* px, int w, int h, const uint8_t* mask);
+
+static void TestTools() {
+    printf("■ 그림 손질·그리기\n");
+    // 꾸미기: 여백만큼 커지고, 투명 배경이면 모서리가 투명
+    img::Image src(100, 60, 0xFF3182F6);
+    fx::DecorOptions o;
+    o.padding = 20; o.radius = 10; o.background = 6; o.balance = false; o.shadow = false;
+    img::Image d = fx::Decorate(src, o);
+    CHECK(d.w == 140 && d.h == 100, "꾸미기 크기");
+    CHECK(img::A(d.at(0, 0)) == 0 && img::A(d.at(20, 20)) < 255 && img::A(d.at(70, 50)) == 255, "투명 바탕·둥근 모서리");
+    // 자동 균형: 같은 색 테두리 걷기
+    img::Image framed(200, 120, 0xFFFFFFFF);
+    img::Fill(framed, RECT{60, 30, 140, 90}, 0xFF000000);
+    RECT t = fx::TrimUniform(framed);
+    CHECK(t.left == 54 && t.top == 24 && t.right == 146 && t.bottom == 96, "같은 색 테두리 걷기");
+    // 이어 붙이기·돌리기
+    img::Image m = fx::Merge({src, img::Image(50, 40, 0xFF000000)}, true, 5);
+    CHECK(m.w == 100 && m.h == 105, "세로 이어 붙이기");
+    img::Image mh = fx::Merge({src, img::Image(50, 40, 0xFF000000)}, false, 5);
+    CHECK(mh.w == 155 && mh.h == 60, "가로 이어 붙이기");
+    img::Image r = fx::Rotate90(MakePage(30, 20, 7), true);
+    img::Image back = fx::Rotate90(fx::Rotate90(fx::Rotate90(r, true), true), true);
+    CHECK(r.w == 20 && r.h == 30 && Same(back, MakePage(30, 20, 7)), "90도 돌리기");
+    // 전후 비교
+    img::Image a = MakePage(200, 150, 3), b = a;
+    img::Fill(b, RECT{20, 20, 60, 50}, 0xFF000000);
+    img::Fill(b, RECT{150, 100, 180, 130}, 0xFF000000);
+    double ratio = 0;
+    std::vector<RECT> boxes;
+    fx::DiffHighlight(a, b, &ratio, &boxes);
+    CHECK(boxes.size() == 2 && ratio > 0.03 && ratio < 0.12, "바뀐 곳 두 덩어리");
+    // 글자 색 추정
+    img::Image tc(40, 20, 0xFFFFFFFF);
+    img::Fill(tc, RECT{10, 5, 30, 15}, 0xFF191F28);
+    CHECK((fx::TextColor(tc, RECT{0, 0, 40, 20}, 0xFFFFFFFF) & 0xFFFFFF) == 0x191F28, "글자 색 추정");
+    // 그리기: 되돌리기·다시 하기·합치기
+    annot::Doc doc;
+    doc.base = img::Image(80, 60, 0xFFFFFFFF);
+    annot::Shape s;
+    s.kind = annot::Tool::Mosaic;
+    s.pts = {{0, 0}, {40, 30}};
+    doc.Push();
+    doc.shapes.push_back(s);
+    CHECK(doc.CanUndo() && doc.Undo() && doc.shapes.empty() && doc.Redo() && doc.shapes.size() == 1, "되돌리기·다시 하기");
+    annot::Shape red;
+    red.kind = annot::Tool::Redact;
+    red.color = 0x000000;
+    red.pts = {{50, 10}, {70, 30}};
+    doc.shapes.push_back(red);
+    img::Image flat = doc.Flatten();
+    CHECK((flat.at(60, 20) & 0xFFFFFF) == 0 && (flat.at(75, 55) & 0xFFFFFF) == 0xFFFFFF, "가리기 합치기");
+    // 증빙 띠
+    store::Meta meta;
+    meta.timeMs = 1765000000000LL;
+    meta.url = L"https://example.com";
+    img::Image ev = fx::EvidenceBand(img::Image(400, 200, 0xFFFFFFFF), meta, fx::PixelSha(src));
+    CHECK(ev.w == 400 && ev.h > 240, "증빙 띠");
+    CHECK(fx::PixelSha(src).size() == 64 && fx::PixelSha(src) != fx::PixelSha(d), "점 자료 해시");
+}
+
+static void TestAiModule() {
+    printf("■ AI 편집 모듈\n");
+    CHECK(FcAi_Version() >= 1, "모듈 버전");
+    img::Image im(60, 40, 0xFFFFFFFF);
+    img::Fill(im, RECT{20, 10, 40, 30}, 0xFFF04452);
+    FcAi_RemoveBackground(im.px.data(), im.w, im.h, 24);
+    CHECK(img::A(im.at(2, 2)) == 0 && img::A(im.at(30, 20)) == 255, "배경 지우기");
+    img::Image src = MakePage(20, 10, 9), up(40, 20, 0);
+    CHECK(FcAi_Upscale2x(src.px.data(), 20, 10, up.px.data()) == 1, "2배 키우기");
+    img::Image flat(30, 30, 0xFF808080);
+    img::Fill(flat, RECT{10, 10, 20, 20}, 0xFFFF0000);
+    std::vector<uint8_t> mask(900, 0);
+    for (int y = 10; y < 20; ++y) for (int x = 10; x < 20; ++x) mask[y * 30 + x] = 1;
+    FcAi_Inpaint(flat.px.data(), 30, 30, mask.data());
+    uint32_t c = flat.at(15, 15);
+    CHECK(std::abs((int)img::R(c) - 128) < 8 && std::abs((int)img::G(c) - 128) < 8, "지우개(주변으로 채우기)");
+}
+
+static void TestHwpPptx() {
+    printf("■ 한글 캡션·PowerPoint\n");
+    CHECK(hwp::NextFigureNumber(L"") == 1, "첫 그림 번호");
+    CHECK(hwp::NextFigureNumber(L"그림 1. 가\r\n그림 3) 나\n그림 표") == 4, "그림 번호 잇기");
+    CHECK(hwp::NextFigureNumber(L"그림12. 붙여 씀") == 13, "띄어쓰기 없는 번호");
+    CHECK(hwp::DpmForWidth(400) == 3780, "작은 그림은 96DPI");
+    CHECK(hwp::DpmForWidth(1920) > 3780 && 1920.0 / hwp::DpmForWidth(1920) * 1000.0 <= 160.5, "큰 그림은 쪽 너비에 맞춤");
+    std::vector<docs::HwpxItem> items = {{MakePage(80, 50, 1), L"1. '저장' 단추 누르기", L"설명 & <확인>"}, {MakePage(40, 90, 2), L"2. 끝", L""}};
+    auto zip = docs::BuildPptx(L"단계 캡처", items);
+    auto names = docs::ZipNames(zip);
+    auto has = [&](const char* n) { return std::find(names.begin(), names.end(), n) != names.end(); };
+    CHECK(has("[Content_Types].xml") && has("ppt/presentation.xml") && has("ppt/slides/slide2.xml") && has("ppt/media/image1.png") &&
+              has("ppt/theme/theme1.xml") && has("ppt/slideLayouts/slideLayout1.xml"), "PowerPoint 묶음 구성");
+    std::vector<uint8_t> slide;
+    CHECK(docs::ZipRead(zip, "ppt/slides/slide1.xml", slide), "쪽 꺼내기");
+    std::string xs(slide.begin(), slide.end());
+    CHECK(xs.find("&amp; &lt;확인&gt;") != std::string::npos && xs.find("r:embed=\"rId2\"") != std::string::npos, "글 상자·그림 연결");
+}
+
+static void TestJsonClip() {
+    printf("■ 번역 응답·클립보드 형식\n");
+    CHECK(tr::JsonString(L"가\"\\\n") == "\"가\\\"\\\\\\n\"", "JSON 문자열 만들기");
+    auto v = tr::JsonStrings("{\"translatedText\":[\"안녕\",\"a\\\"b\",\"\\uD55C\"]}", "translatedText");
+    CHECK(v.size() == 3 && v[0] == L"안녕" && v[1] == L"a\"b" && v[2] == L"한", "번역 결과 배열 읽기");
+    auto d = tr::JsonStrings("{\"translations\":[{\"detected\":\"EN\",\"text\":\"하나\"},{\"text\":\"둘\"}]}", "text");
+    CHECK(d.size() == 2 && d[1] == L"둘", "DeepL 응답 읽기");
+    std::string h = clip::HtmlClipboard("<table><tr><td>1</td></tr></table>");
+    int sf = atoi(h.c_str() + h.find("StartFragment:") + 14), ef = atoi(h.c_str() + h.find("EndFragment:") + 12);
+    CHECK(h.substr(sf, ef - sf) == "<table><tr><td>1</td></tr></table>", "HTML 클립보드 위치");
+    CHECK(qr::IsUrl(L"HTTPS://a.kr") && !qr::IsUrl(L"ftp://a"), "주소 판별");
+    CHECK(qr::Decode(img::Image(100, 100, 0xFFFFFFFF)).empty(), "QR 없는 그림");
+}
+
 int wmain() {
     SetConsoleOutputCP(CP_UTF8);
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -359,6 +483,10 @@ int wmain() {
     TestIndex();
     TestNames();
     TestImageOps();
+    TestTools();
+    TestAiModule();
+    TestHwpPptx();
+    TestJsonClip();
 #if defined(_MSC_VER)
     TestOcrEngine();
 #endif

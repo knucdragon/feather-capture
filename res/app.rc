@@ -1,0 +1,44 @@
+#pragma code_page(65001)
+// 깃털 캡처 리소스: 아이콘, 매니페스트, 버전, 토스페이스 아이콘
+#include <windows.h>
+
+1 ICON "app.ico"
+1 24 "app.manifest"
+
+#include "tossface.rc"
+
+#ifndef FE_VER_MAJOR
+#define FE_VER_MAJOR 0
+#define FE_VER_MINOR 1
+#define FE_VER_PATCH 0
+#endif
+#define FE_STR2(x) #x
+#define FE_STR(x) FE_STR2(x)
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION FE_VER_MAJOR, FE_VER_MINOR, FE_VER_PATCH, 0
+ PRODUCTVERSION FE_VER_MAJOR, FE_VER_MINOR, FE_VER_PATCH, 0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "041204b0"
+        BEGIN
+            VALUE "CompanyName", "깃털x"
+            VALUE "FileDescription", "깃털 캡처"
+            VALUE "FileVersion", FE_STR(FE_VER_MAJOR) "." FE_STR(FE_VER_MINOR) "." FE_STR(FE_VER_PATCH)
+            VALUE "InternalName", "FeatherCapture"
+            VALUE "OriginalFilename", "FeatherCapture.exe"
+            VALUE "ProductName", "깃털 캡처"
+            VALUE "ProductVersion", FE_STR(FE_VER_MAJOR) "." FE_STR(FE_VER_MINOR) "." FE_STR(FE_VER_PATCH)
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x412, 1200
+    END
+END

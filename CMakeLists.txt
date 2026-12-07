@@ -34,14 +34,16 @@ if(MSVC)
 endif()
 
 set(CORE_SOURCES src/util.cpp src/gfx.cpp src/image.cpp src/settings.cpp src/stitch.cpp src/docs.cpp src/pii.cpp
-  src/ocr.cpp src/index.cpp src/store.cpp src/ocrq.cpp)
+  src/ocr.cpp src/index.cpp src/store.cpp src/ocrq.cpp src/annot.cpp src/imgtools.cpp src/hwp.cpp src/pptx.cpp src/translate.cpp
+  src/clip.cpp src/qr.cpp src/aitools.cpp)
 
-set(WIN_LIBS d2d1 dwrite windowscodecs ole32 oleaut32 shell32 shlwapi comctl32 uuid user32 gdi32 advapi32 dwmapi uxtheme
+set(WIN_LIBS crypt32 d2d1 dwrite windowscodecs ole32 oleaut32 shell32 shlwapi comctl32 uuid user32 gdi32 advapi32 dwmapi uxtheme
   bcrypt shcore winhttp oleacc msimg32 version)
 
 # 핵심 자동 시험
 add_executable(test_core tests/test_core.cpp ${CORE_SOURCES})
-target_link_libraries(test_core PRIVATE fc_sqlite ${WIN_LIBS})
+target_sources(test_core PRIVATE aimodule/aimodule.cpp)
+target_link_libraries(test_core PRIVATE fc_sqlite fc_quirc ${WIN_LIBS})
 if(MSVC)
   target_link_libraries(test_core PRIVATE windowsapp)
   target_compile_options(test_core PRIVATE /bigobj)
@@ -53,9 +55,9 @@ add_test(NAME core COMMAND test_core)
 
 # 프로그램
 if(EXISTS "${CMAKE_SOURCE_DIR}/src/main.cpp")
-  set(UI_SOURCES src/main.cpp src/ui.cpp src/app.cpp src/capture.cpp src/overlay.cpp src/annot.cpp src/editor.cpp src/pin.cpp
-    src/toast.cpp src/library.cpp src/settingswnd.cpp src/scroll.cpp src/hwp.cpp src/qr.cpp src/steps.cpp src/watch.cpp
-    src/compare.cpp src/drawboard.cpp src/rewind.cpp src/translate.cpp src/aitools.cpp src/panel.cpp src/textrender.cpp)
+  set(UI_SOURCES src/main.cpp src/app.cpp src/ui.cpp src/prompt.cpp src/capture.cpp src/overlay.cpp src/editor.cpp src/pin.cpp
+    src/toast.cpp src/panel.cpp src/library.cpp src/settingswnd.cpp src/scroll.cpp src/steps.cpp src/watch.cpp src/compare.cpp
+    src/drawboard.cpp src/rewind.cpp)
   set(_existing_ui "")
   foreach(_f ${UI_SOURCES})
     if(EXISTS "${CMAKE_SOURCE_DIR}/${_f}")

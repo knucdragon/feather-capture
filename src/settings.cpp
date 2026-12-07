@@ -1,4 +1,5 @@
 #include "settings.h"
+#include <wincrypt.h>
 #include "util.h"
 #include <map>
 
@@ -130,6 +131,31 @@ static bool ReadKv(Kv& out) {
     return true;
 }
 
+// 번역 열쇠 같은 비밀 값은 윈도 사용자 계정으로 암호화해서 저장 (DPAPI → 16진 글자)
+static std::wstring Protect(const std::wstring& plain) {
+    if (plain.empty()) return L"";
+    std::string u8 = util::ToUtf8(plain);
+    DATA_BLOB in{(DWORD)u8.size(), (BYTE*)u8.data()}, out{};
+    if (!CryptProtectData(&in, L"FeatherCapture", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) return L"";
+    static const wchar_t* hex = L"0123456789abcdef";
+    std::wstring s = L"dp:";
+    for (DWORD i = 0; i < out.cbData; ++i) { s += hex[out.pbData[i] >> 4]; s += hex[out.pbData[i] & 15]; }
+    LocalFree(out.pbData);
+    return s;
+}
+static std::wstring Unprotect(const std::wstring& s) {
+    if (s.size() < 4 || s.compare(0, 3, L"dp:") != 0) return L"";
+    std::vector<BYTE> b;
+    auto v = [](wchar_t c) { return c >= L'a' ? c - L'a' + 10 : c >= L'A' ? c - L'A' + 10 : c - L'0'; };
+    for (size_t i = 3; i + 1 < s.size(); i += 2) b.push_back((BYTE)(v(s[i]) * 16 + v(s[i + 1])));
+    DATA_BLOB in{(DWORD)b.size(), b.data()}, out{};
+    if (!CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) return L"";
+    std::string u8((const char*)out.pbData, out.cbData);
+    SecureZeroMemory(out.pbData, out.cbData);
+    LocalFree(out.pbData);
+    return util::FromUtf8(u8);
+}
+
 void Settings::Load() {
     ResetKeys();
     Kv kv;
@@ -185,6 +211,20 @@ void Settings::Load() {
     rewindSeconds = std::clamp(I(L"rewindSeconds", rewindSeconds), 3, 30);
     rewindMemMB = std::clamp(I(L"rewindMemMB", rewindMemMB), 64, 2048);
     translateConsent = Bo(L"translateConsent", translateConsent);
+    translateProvider = std::clamp(I(L"translateProvider", translateProvider), 0, 3);
+    translateUrl = S(L"translateUrl", translateUrl);
+    translateKey = Unprotect(S(L"translateKey", L""));
+    translateTarget = S(L"translateTarget", translateTarget);
+    if (translateTarget.empty()) translateTarget = L"ko";
+    decorBg = std::clamp(I(L"decorBg", decorBg), 0, 6);
+    decorPad = std::clamp(I(L"decorPad", decorPad), 0, 300);
+    decorRadius = std::clamp(I(L"decorRadius", decorRadius), 0, 80);
+    decorShadow = Bo(L"decorShadow", decorShadow);
+    decorBalance = Bo(L"decorBalance", decorBalance);
+    hwpCaption = Bo(L"hwpCaption", hwpCaption);
+    watchSensitivity = std::clamp(I(L"watchSensitivity", watchSensitivity), 0, 2);
+    evidenceProject = S(L"evidenceProject", L"");
+    evidenceItem = S(L"evidenceItem", L"");
     theme = std::clamp(I(L"theme", theme), 0, 2);
     tipVersion = I(L"tipVersion", 0);
     captureCounter = I(L"captureCounter", 0);
@@ -229,6 +269,19 @@ void Settings::Save() const {
     num(L"rewindSeconds", rewindSeconds);
     num(L"rewindMemMB", rewindMemMB);
     num(L"translateConsent", translateConsent);
+    num(L"translateProvider", translateProvider);
+    put(L"translateUrl", translateUrl);
+    put(L"translateKey", Protect(translateKey));
+    put(L"translateTarget", translateTarget);
+    num(L"decorBg", decorBg);
+    num(L"decorPad", decorPad);
+    num(L"decorRadius", decorRadius);
+    num(L"decorShadow", decorShadow);
+    num(L"decorBalance", decorBalance);
+    num(L"hwpCaption", hwpCaption);
+    num(L"watchSensitivity", watchSensitivity);
+    put(L"evidenceProject", evidenceProject);
+    put(L"evidenceItem", evidenceItem);
     num(L"theme", theme);
     num(L"tipVersion", tipVersion);
     num(L"captureCounter", captureCounter);

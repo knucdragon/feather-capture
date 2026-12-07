@@ -77,6 +77,21 @@ struct Settings {
     int rewindMemMB = 300;
     // ── 번역 ──
     bool translateConsent = false;      // 글자를 외부 번역 서비스로 보내는 데 동의
+    int translateProvider = 1;          // 0 끔 1 내 PC 번역 서버(LibreTranslate) 2 DeepL 3 구글 클라우드 번역
+    std::wstring translateUrl = L"http://localhost:5000";
+    std::wstring translateKey;          // 파일에는 윈도 암호화(DPAPI)로 저장
+    std::wstring translateTarget = L"ko";
+
+    // 꾸미기
+    int decorBg = 0, decorPad = 48, decorRadius = 12;
+    bool decorShadow = true, decorBalance = true;
+
+    // 한글로 보내기
+    bool hwpCaption = true;             // '그림 N. 제목' 캡션
+    // 변화 감지
+    int watchSensitivity = 1;           // 0 둔하게 1 보통 2 예민하게
+    // 증빙
+    std::wstring evidenceProject, evidenceItem;
     // ── 기타 ──
     int theme = 0;                      // 0 윈도 따라가기 1 밝게 2 어둡게
     int tipVersion = 0;
