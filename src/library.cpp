@@ -221,7 +221,8 @@ public:
                                    {ARestore, L"원본으로", L"23EA"}, {AReocr, L"다시 판독", L"1F50D"}, {ADelete, L"지우기", L"1F5D1"}};
             for (auto& a : acts) {
                 float w = MeasureText(f.Get(), a.t) + 46;
-                if (ax + w > ClientW() - 120) break;
+                // 오른쪽 '고르기 풀기'와 'N장 고름' 자리를 남김
+                if (ax + w > ClientW() - 20 - 96 - 100) break;
                 btns_.push_back({a.id, D2D1::RectF(ax, ay, ax + w, ay + 36), a.t, a.e});
                 ax += w + 6;
             }

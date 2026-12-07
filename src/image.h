@@ -60,6 +60,12 @@ bool Save(const Image& im, const std::wstring& path, Format f, float jpgQuality 
 bool PngSetText(std::vector<uint8_t>& png, const std::string& keyword, const std::string& utf8);
 bool PngGetText(const std::vector<uint8_t>& png, const std::string& keyword, std::string& utf8);
 uint32_t Crc32(const uint8_t* p, size_t n, uint32_t crc = 0);
+// JPG: XMP(APP1) 안에 같은 열쇠말로 기록 (깃털x 이름공간). XMP 한 덩어리(약 64KB)를 넘으면 false
+bool JpgSetText(std::vector<uint8_t>& jpg, const std::string& keyword, const std::string& utf8);
+bool JpgGetText(const std::vector<uint8_t>& jpg, const std::string& keyword, std::string& utf8);
+// 파일 형식(PNG·JPG)을 보고 알맞게 기록·읽기
+bool SetText(std::vector<uint8_t>& data, const std::string& keyword, const std::string& utf8);
+bool GetText(const std::vector<uint8_t>& data, const std::string& keyword, std::string& utf8);
 
 // 클립보드 (PNG + DIBV5 — 투명도도 살림)
 bool ToClipboard(HWND owner, const Image& im);

@@ -42,7 +42,9 @@ WHERE images_fts MATCH '"사업계획서"' ORDER BY i.captured_at DESC LIMIT 50;
 - 좌표는 그림 점 단위, `line`은 줄 번호(0부터)
 - 검색 결과에서 그림 위 일치한 곳에 형광펜을 그릴 때 씀 (깃털 캡처 보관함도 같은 방식)
 
-## 그림 파일 안 기록 (PNG iTXt)
-- `FeatherX:Source` — `{"v":1,"source":…,"app":…,"title":…,"url":…,"time":…}`
-- `FeatherX:OCR` — 위 `words` JSON
+## 그림 파일 안 기록
+- PNG: iTXt 덩어리, 열쇠말 `FeatherX:Source`·`FeatherX:OCR`
+- JPG: XMP(APP1) 안 `https://featherx.app/ns/1.0/` 이름공간의 `featherx:Source`·`featherx:OCR` 요소 (XML 이스케이프). XMP 한 덩어리(약 64KB)를 넘는 판독 결과는 색인에만 둠
+- `Source` — `{"v":1,"source":…,"app":…,"title":…,"url":…,"time":…}`
+- `OCR` — 위 `words` JSON
 - 색인에 없는 그림(MYBOX로 들어온 다른 PC의 캡처 등)은 이 기록을 읽어 바로 색인할 수 있음

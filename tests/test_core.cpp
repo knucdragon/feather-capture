@@ -119,6 +119,19 @@ static void TestPng() {
     img::Image back;
     CHECK(img::Load(tmp, back) && Same(back, im), "그림은 그대로");
     DeleteFileW(tmp.c_str());
+    // JPG: XMP 안에 기록하고 다시 읽기, 그림은 그대로 열림
+    std::vector<uint8_t> jpg;
+    CHECK(img::Encode(im, img::Format::Jpg, jpg, 0.9f), "JPG 만들기");
+    CHECK(img::SetText(jpg, "FeatherX:Source", "{\"app\":\"chrome & <a>\"}") && img::SetText(jpg, "FeatherX:OCR", text), "JPG에 기록");
+    CHECK(img::SetText(jpg, "FeatherX:OCR", text + "y"), "JPG 기록 바꾸기");
+    std::string g1, g2;
+    CHECK(img::GetText(jpg, "FeatherX:Source", g1) && g1 == "{\"app\":\"chrome & <a>\"}" && img::GetText(jpg, "FeatherX:OCR", g2) && g2 == text + "y",
+          "JPG 기록 읽기");
+    std::wstring tj = util::Join(util::ExpandEnv(L"%TEMP%"), L"fc_test.jpg");
+    img::Image jb;
+    CHECK(img::WriteFileAtomic(tj, jpg) && img::Load(tj, jb) && jb.w == im.w && jb.h == im.h, "기록한 JPG도 열림");
+    DeleteFileW(tj.c_str());
+    CHECK(!img::JpgSetText(jpg, "FeatherX:OCR", std::string(70000, 'a')), "XMP 한도 넘으면 기록 안 함");
     CHECK(img::Crc32((const uint8_t*)"123456789", 9) == 0xCBF43926u, "CRC32");
     std::string h = img::Sha256Hex("abc", 3);
     CHECK(h == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA-256");

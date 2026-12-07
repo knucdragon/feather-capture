@@ -470,7 +470,8 @@ void HandleArgs(const std::vector<std::wstring>& args, bool startup) {
         else if (a == L"/reload") { Cfg().Load(); ApplySettings(); }
         else if (!startup && a.size() && a[0] != L'/') editor::OpenFile(args[i]);
     }
-    if (!startup && args.empty()) toast::Notice(L"1FAB6", L"깃털 캡처가 알림 영역에서 실행 중 — PrtScn으로 캡처", 4);
+    if (!startup && args.empty())
+        toast::Notice(L"1FAB6", L"깃털 캡처가 알림 영역에서 실행 중 — PrtScn으로 캡처", 5, L"보관함", [] { library::Show(); });
 }
 
 LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -485,9 +486,10 @@ LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_HOTKEY: if (w > 0 && w < CmdCount) Command((int)w); return 0;
     case WM_APP_HOOKKEY: Command((int)w); return 0;
     case WM_APP_TRAY:
+        // NOTIFYICON_VERSION_4: 왼쪽 누름은 NIN_SELECT, 오른쪽 누름은 WM_CONTEXTMENU로 한 번씩만 처리
         switch (LOWORD(l)) {
-        case WM_LBUTTONUP: case NIN_SELECT: case NIN_KEYSELECT: Command(CmdRegion); break;
-        case WM_RBUTTONUP: case WM_CONTEXTMENU: TrayMenu(); break;
+        case NIN_SELECT: case NIN_KEYSELECT: Command(CmdRegion); break;
+        case WM_CONTEXTMENU: TrayMenu(); break;
         }
         return 0;
     case WM_APP_OCR_DONE: {
@@ -830,6 +832,11 @@ int Main(HINSTANCE inst, const std::wstring& cmdline) {
         editor::Open(std::move(a));
     });
     settingswnd::SetApplyHandler([] { ApplySettings(); });
+    // 설정 창에서 새 단축키를 받는 동안은 등록한 단축키를 잠시 풀어 둠 (안 그러면 키가 설정 창까지 오지 않음)
+    settingswnd::SetSuspendHandler([](bool on) {
+        if (on) { for (int c = 1; c < CmdCount; ++c) UnregisterHotKey(g_main, c); }
+        else RegisterKeys(false);
+    });
 
     if (!shotDir.empty()) {
         int fails = Shots(shotDir);

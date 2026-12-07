@@ -31,7 +31,10 @@ public:
         ia_.color = annot::kColors[0];
         ia_.width = kWidths[1];
         ia_.fontSize = kFonts[1];
-        if (p == Purpose::Fixed) fixedW_ = Cfg().fixedW, fixedH_ = Cfg().fixedH;
+        if (p == Purpose::Fixed) {
+            fixedW_ = std::clamp(Cfg().fixedW, 16, std::max(16, snap_->img.w));
+            fixedH_ = std::clamp(Cfg().fixedH, 16, std::max(16, snap_->img.h));
+        }
     }
 
     bool Create() {

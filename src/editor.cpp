@@ -125,7 +125,9 @@ public:
         float k = K();
         return {o.x + x * k, o.y + y * k};
     }
+    bool fitMode_ = true;   // 창 크기가 바뀌면 다시 맞춤
     void Fit() {
+        fitMode_ = true;
         D2D1_RECT_F c = Canvas();
         float aw = (c.right - c.left - 40) * scale_, ah = (c.bottom - c.top - 40) * scale_;
         if (doc.base.empty() || aw <= 0 || ah <= 0) { zoom_ = 1; return; }
@@ -134,6 +136,7 @@ public:
         Invalidate();
     }
     void ZoomAt(float nz, float vx, float vy) {
+        fitMode_ = false;
         nz = std::clamp(nz, 0.05f, 16.f);
         D2D1_POINT_2F ip = ToImg(vx, vy);
         zoom_ = nz;
@@ -237,6 +240,7 @@ public:
         }
         if (text_) ShowWindow(text_, on ? SW_SHOW : SW_HIDE);
         LayoutChildren();
+        if (fitMode_) Fit();
         if (on) NeedOcr([this] { UpdatePanelText(); });
         Invalidate();
     }
@@ -730,7 +734,11 @@ public:
 
     void Build() {
         btns_.clear();
-        float W = ClientW(), x = 12, bs = 36, y = (kBarH - bs) / 2;
+        float W = ClientW();
+        // 창이 좁으면 단추를 조금 작게 (왼쪽 도구 17개 + 오른쪽 7개가 겹치지 않게)
+        float copyW = W < 900 ? 60.f : 72.f;
+        float bs = std::clamp((W - 12 - 30 - 12 - 16 - copyW - 12) / 23.f - 2.f, 28.f, 36.f);
+        float x = 12, y = (kBarH - bs) / 2;
         auto add = [&](int bid, const std::wstring& tip, bool dis = false) {
             btns_.push_back({bid, D2D1::RectF(x, y, x + bs, y + bs), tip, dis});
             x += bs + 2;
@@ -763,7 +771,7 @@ public:
                                                            {IHwp, L"한글 문서로 보내기 (Ctrl+H)"}, {IPin, L"화면에 고정 (Ctrl+P)"},
                                                            {IMore, L"더 보기"}, {IDecor, L"꾸미기"}, {IPanel, L"글자 뽑기 (Ctrl+T)"}};
         for (auto& r : right) {
-            float w = r.first == ICopy ? 72.f : bs;
+            float w = r.first == ICopy ? copyW : bs;
             btns_.push_back({r.first, D2D1::RectF(rx - w, y, rx, y + bs), r.second});
             rx -= w + 2;
             if (r.first == IHwp || r.first == IMore) rx -= 8;
@@ -860,7 +868,7 @@ public:
         case IZoomIn: ZoomAt(zoom_ * 1.25f, (Canvas().left + Canvas().right) / 2, (Canvas().top + Canvas().bottom) / 2); break;
         case IZoomOut: ZoomAt(zoom_ / 1.25f, (Canvas().left + Canvas().right) / 2, (Canvas().top + Canvas().bottom) / 2); break;
         case IZoomFit: Fit(); break;
-        case IZoomLabel: zoom_ = 1.f; panX_ = panY_ = 0; Invalidate(); break;
+        case IZoomLabel: zoom_ = 1.f; panX_ = panY_ = 0; fitMode_ = false; Invalidate(); break;
         case IStatusFile: ShowInFolder(); break;
         case IPanelClose: TogglePanel(false); break;
         case ICopyAll: CopyText(true); break;
@@ -1343,7 +1351,7 @@ public:
             case 'P': if (shift) HidePii(); else Pin(); return true;
             case 'H': SendHwp(); return true;
             case '0': Fit(); return true;
-            case '1': zoom_ = 1; panX_ = panY_ = 0; Invalidate(); return true;
+            case '1': zoom_ = 1; panX_ = panY_ = 0; fitMode_ = false; Invalidate(); return true;
             case VK_OEM_PLUS: case VK_ADD: Click(IZoomIn); return true;
             case VK_OEM_MINUS: case VK_SUBTRACT: Click(IZoomOut); return true;
             }
@@ -1428,7 +1436,7 @@ LRESULT Editor::OnMessage(UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == 1) SaveNow();
         if (wp == 3) { KillTimer(hwnd_, 3); Invalidate(); }
         return 0;
-    case WM_SIZE: D2DWindow::OnMessage(msg, wp, lp); LayoutChildren(); return 0;
+    case WM_SIZE: D2DWindow::OnMessage(msg, wp, lp); LayoutChildren(); if (fitMode_ && wp != SIZE_MINIMIZED) Fit(); return 0;
     case WM_GETMINMAXINFO: {
         auto* mm = (MINMAXINFO*)lp;
         mm->ptMinTrackSize = {PxI(760), PxI(520)};

@@ -15,7 +15,9 @@
 namespace settingswnd {
 
 static std::function<void()> g_apply;
+static std::function<void(bool)> g_suspend;
 void SetApplyHandler(std::function<void()> fn) { g_apply = std::move(fn); }
+void SetSuspendHandler(std::function<void(bool)> fn) { g_suspend = std::move(fn); }
 
 static const wchar_t* kRunKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
@@ -141,7 +143,7 @@ public:
         for (auto& r : rows) if (r.edit) DestroyWindow(r.edit);
         rows.clear();
         scrollY = 0;
-        listening = 0;
+        if (listening) Listen(0);
         auto& c = Cfg();
         switch (page) {
         case 0:
@@ -446,7 +448,7 @@ public:
         }
         case K::Button: if (r.click) r.click(); break;
         case K::Text: SetFocus(r.edit); SendMessageW(r.edit, EM_SETSEL, 0, -1); break;
-        case K::Hotkey: listening = r.cmd; SetFocus(hwnd_); Invalidate(); break;
+        case K::Hotkey: Listen(r.cmd); break;
         default: break;
         }
     }
@@ -468,10 +470,19 @@ public:
             }
     }
 
+    void Listen(int cmd) {
+        bool was = listening != 0;
+        listening = cmd;
+        if (cmd && !was && g_suspend) g_suspend(true);
+        if (!cmd && was && g_suspend) g_suspend(false);
+        if (cmd) SetFocus(hwnd_);
+        Invalidate();
+    }
+
     bool KeyForHotkey(UINT vk) {
         if (!listening) return false;
-        if (vk == VK_ESCAPE) { listening = 0; Invalidate(); return true; }
-        if (vk == VK_DELETE || vk == VK_BACK) { Cfg().keys[listening] = {}; listening = 0; Changed(); Invalidate(); return true; }
+        if (vk == VK_ESCAPE) { Listen(0); return true; }
+        if (vk == VK_DELETE || vk == VK_BACK) { Cfg().keys[listening] = {}; Changed(); Listen(0); return true; }
         if (vk == VK_CONTROL || vk == VK_SHIFT || vk == VK_MENU || vk == VK_LWIN || vk == VK_RWIN) return true;
         UINT mods = 0;
         if (GetKeyState(VK_CONTROL) & 0x8000) mods |= MOD_CONTROL;
@@ -488,9 +499,8 @@ public:
                 toast::Notice(L"26A0", std::wstring(CmdName(c)) + L"에 쓰던 " + HotkeyText(k) + L"을 옮김");
             }
         Cfg().keys[listening] = k;
-        listening = 0;
         Changed();
-        Invalidate();
+        Listen(0);
         return true;
     }
 
@@ -518,8 +528,8 @@ public:
         case WM_LBUTTONDOWN:
             SetFocus(hwnd_);
             if (hoverNav_ >= 0 && hoverNav_ != page) { page = hoverNav_; Build(); return 0; }
-            if (hoverRow_ >= 0) ClickRow(hoverRow_);
-            else if (listening) { listening = 0; Invalidate(); }
+            if (hoverRow_ >= 0) { if (listening && rows[hoverRow_].kind != K::Hotkey) Listen(0); ClickRow(hoverRow_); }
+            else if (listening) Listen(0);
             return 0;
         case WM_KEYDOWN: case WM_SYSKEYDOWN:
             if (KeyForHotkey((UINT)wp)) return 0;
@@ -542,6 +552,7 @@ public:
             return (LRESULT)brush_;
         }
         case WM_CLOSE:
+            if (listening) Listen(0);
             if (HWND f = GetFocus()) CommitEdit(f);
             ShowWindow(hwnd_, SW_HIDE);
             RunOnUi([] { delete g_win; g_win = nullptr; });

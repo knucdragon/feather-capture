@@ -126,7 +126,7 @@ static std::wstring JsonField(const std::string& j, const char* key) {
 bool ReadSource(const std::wstring& path, Meta& m) {
     std::vector<uint8_t> png;
     std::string j;
-    if (!img::ReadFileBytes(path, png, 256u * 1024 * 1024) || !img::PngGetText(png, kSourceKey, j)) return false;
+    if (!img::ReadFileBytes(path, png, 256u * 1024 * 1024) || !img::GetText(png, kSourceKey, j)) return false;
     m.source = JsonField(j, "source");
     m.app = JsonField(j, "app");
     m.title = JsonField(j, "title");
@@ -166,7 +166,7 @@ std::wstring SaveCapture(const img::Image& im, const Meta& mIn, bool* fallback) 
     img::Format f = Cfg().format == 1 ? img::Format::Jpg : Cfg().format == 2 ? img::Format::Bmp : img::Format::Png;
     std::vector<uint8_t> data;
     if (!img::Encode(im, f, data, Cfg().jpgQuality / 100.f)) return L"";
-    if (f == img::Format::Png) img::PngSetText(data, kSourceKey, SourceJson(m));
+    img::SetText(data, kSourceKey, SourceJson(m));   // PNG는 iTXt, JPG는 XMP (BMP는 기록할 곳 없음)
     Cfg().captureCounter++;
     std::wstring name = FileName(Cfg().namePattern, m, Cfg().captureCounter, img::Ext(f));
     std::wstring dir = TargetFolder(m), path;
@@ -213,11 +213,10 @@ bool SaveEdited(const std::wstring& path, const img::Image& im) {
     img::Format f = img::FormatFromName(util::Extension(path));
     std::vector<uint8_t> data;
     if (!img::Encode(im, f, data, Cfg().jpgQuality / 100.f)) return false;
-    if (f == img::Format::Png) {
-        Meta m;
+    {
         std::vector<uint8_t> old;
         std::string j;
-        if (img::ReadFileBytes(path, old, 256u * 1024 * 1024) && img::PngGetText(old, kSourceKey, j)) img::PngSetText(data, kSourceKey, j);
+        if (img::ReadFileBytes(path, old, 256u * 1024 * 1024) && img::GetText(old, kSourceKey, j)) img::SetText(data, kSourceKey, j);
     }
     if (!img::WriteFileAtomic(path, data)) return false;
     idx::Rec r;
@@ -250,11 +249,12 @@ bool RestoreOriginal(const std::wstring& path) {
 }
 
 bool EmbedOcr(const std::wstring& path, const std::string& json) {
-    if (img::FormatFromName(util::Extension(path)) != img::Format::Png) return false;
+    img::Format ff = img::FormatFromName(util::Extension(path));
+    if (ff != img::Format::Png && ff != img::Format::Jpg) return false;
     std::vector<uint8_t> data;
     int64_t s0 = 0, m0 = 0, s1 = 0, m1 = 0;
     if (!FileStamp(path, s0, m0) || !img::ReadFileBytes(path, data, 256u * 1024 * 1024)) return false;
-    if (!img::PngSetText(data, kOcrKey, json)) return false;
+    if (!img::SetText(data, kOcrKey, json)) return false;
     // 읽은 뒤 누가 고쳤으면 건드리지 않음
     if (!FileStamp(path, s1, m1) || s1 != s0 || m1 != m0) return false;
     if (!img::WriteFileAtomic(path, data)) return false;
@@ -266,7 +266,7 @@ bool EmbedOcr(const std::wstring& path, const std::string& json) {
 
 bool ReadEmbeddedOcr(const std::wstring& path, std::string& json) {
     std::vector<uint8_t> data;
-    return img::ReadFileBytes(path, data, 256u * 1024 * 1024) && img::PngGetText(data, kOcrKey, json);
+    return img::ReadFileBytes(path, data, 256u * 1024 * 1024) && img::GetText(data, kOcrKey, json);
 }
 
 int MoveCaptures(const std::wstring& fromDir, const std::wstring& toDir) {

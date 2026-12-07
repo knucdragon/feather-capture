@@ -637,6 +637,120 @@ HBITMAP ToHBitmap(const Image& im) {
     return b;
 }
 
+// ── JPG 안 XMP 기록 ──
+static const char kXmpNs[] = "http://ns.adobe.com/xap/1.0/";   // 뒤에 0 한 바이트
+
+static std::string XmlEsc(const std::string& s) {
+    std::string o;
+    for (char c : s) {
+        switch (c) {
+        case '&': o += "&amp;"; break;
+        case '<': o += "&lt;"; break;
+        case '>': o += "&gt;"; break;
+        case '"': o += "&quot;"; break;
+        default: o += c;
+        }
+    }
+    return o;
+}
+static std::string XmlUnesc(const std::string& s) {
+    std::string o;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] != '&') { o += s[i]; continue; }
+        if (!s.compare(i, 5, "&amp;")) { o += '&'; i += 4; }
+        else if (!s.compare(i, 4, "&lt;")) { o += '<'; i += 3; }
+        else if (!s.compare(i, 4, "&gt;")) { o += '>'; i += 3; }
+        else if (!s.compare(i, 6, "&quot;")) { o += '"'; i += 5; }
+        else o += '&';
+    }
+    return o;
+}
+// "FeatherX:OCR" → "OCR"
+static std::string XmpName(const std::string& keyword) {
+    size_t c = keyword.find(':');
+    return c == std::string::npos ? keyword : keyword.substr(c + 1);
+}
+
+// XMP 덩어리 찾기: [시작, 끝) (FF E1 표지부터 덩어리 끝까지), 없으면 false
+static bool FindXmp(const std::vector<uint8_t>& j, size_t& segStart, size_t& segEnd, size_t& payload) {
+    if (j.size() < 4 || j[0] != 0xFF || j[1] != 0xD8) return false;
+    size_t p = 2;
+    while (p + 4 <= j.size() && j[p] == 0xFF) {
+        uint8_t m = j[p + 1];
+        if (m == 0xDA || m == 0xD9) break;   // 그림 자료 시작 → 더 없음
+        size_t len = ((size_t)j[p + 2] << 8) | j[p + 3];
+        if (len < 2 || p + 2 + len > j.size()) break;
+        if (m == 0xE1 && len >= 2 + sizeof(kXmpNs) && !memcmp(&j[p + 4], kXmpNs, sizeof(kXmpNs))) {
+            segStart = p;
+            segEnd = p + 2 + len;
+            payload = p + 4 + sizeof(kXmpNs);
+            return true;
+        }
+        p += 2 + len;
+    }
+    return false;
+}
+
+bool JpgGetText(const std::vector<uint8_t>& j, const std::string& keyword, std::string& utf8) {
+    size_t a, b, pl;
+    if (!FindXmp(j, a, b, pl)) return false;
+    std::string x(j.begin() + pl, j.begin() + b);
+    std::string name = XmpName(keyword), open = "<featherx:" + name + ">", close = "</featherx:" + name + ">";
+    size_t s = x.find(open);
+    if (s == std::string::npos) return false;
+    s += open.size();
+    size_t e = x.find(close, s);
+    if (e == std::string::npos) return false;
+    utf8 = XmlUnesc(x.substr(s, e - s));
+    return true;
+}
+
+bool JpgSetText(std::vector<uint8_t>& j, const std::string& keyword, const std::string& utf8) {
+    if (j.size() < 4 || j[0] != 0xFF || j[1] != 0xD8) return false;
+    // 지금 있는 깃털x 값들을 모아 새 값으로 바꿈
+    std::vector<std::pair<std::string, std::string>> fields;
+    for (const char* k : {"FeatherX:Source", "FeatherX:OCR"}) {
+        std::string v;
+        if (keyword != k && JpgGetText(j, k, v)) fields.push_back({XmpName(k), v});
+    }
+    if (keyword != "FeatherX:Source" && keyword != "FeatherX:OCR") return false;
+    fields.push_back({XmpName(keyword), utf8});
+    std::string x = "<?xpacket begin=\"\xEF\xBB\xBF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>"
+                    "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+                    "<rdf:Description rdf:about=\"\" xmlns:featherx=\"https://featherx.app/ns/1.0/\">";
+    for (auto& f : fields) x += "<featherx:" + f.first + ">" + XmlEsc(f.second) + "</featherx:" + f.first + ">";
+    x += "</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end=\"w\"?>";
+    size_t len = 2 + sizeof(kXmpNs) + x.size();
+    if (len > 0xFFFF) return false;
+    std::vector<uint8_t> seg = {0xFF, 0xE1, (uint8_t)(len >> 8), (uint8_t)(len & 0xFF)};
+    seg.insert(seg.end(), kXmpNs, kXmpNs + sizeof(kXmpNs));
+    seg.insert(seg.end(), x.begin(), x.end());
+    size_t a, b, pl;
+    if (FindXmp(j, a, b, pl)) {
+        j.erase(j.begin() + a, j.begin() + b);
+        j.insert(j.begin() + a, seg.begin(), seg.end());
+        return true;
+    }
+    // APP0(JFIF) 뒤, 없으면 SOI 뒤에 넣음
+    size_t at = 2;
+    if (j.size() > 6 && j[2] == 0xFF && j[3] == 0xE0) at = 4 + (((size_t)j[4] << 8) | j[5]);
+    if (at > j.size()) at = 2;
+    j.insert(j.begin() + at, seg.begin(), seg.end());
+    return true;
+}
+
+bool SetText(std::vector<uint8_t>& data, const std::string& keyword, const std::string& utf8) {
+    if (data.size() > 8 && data[0] == 0x89 && data[1] == 'P') return PngSetText(data, keyword, utf8);
+    if (data.size() > 4 && data[0] == 0xFF && data[1] == 0xD8) return JpgSetText(data, keyword, utf8);
+    return false;
+}
+
+bool GetText(const std::vector<uint8_t>& data, const std::string& keyword, std::string& utf8) {
+    if (data.size() > 8 && data[0] == 0x89 && data[1] == 'P') return PngGetText(data, keyword, utf8);
+    if (data.size() > 4 && data[0] == 0xFF && data[1] == 0xD8) return JpgGetText(data, keyword, utf8);
+    return false;
+}
+
 Com<ID2D1Bitmap> ToD2D(ID2D1RenderTarget* rt, const Image& im) {
     Com<ID2D1Bitmap> b;
     if (!rt || im.empty()) return b;
