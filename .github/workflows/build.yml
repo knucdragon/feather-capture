@@ -1,0 +1,135 @@
+name: 빌드·시험·설치 파일
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 버전 정하기
+        id: ver
+        shell: pwsh
+        run: |
+          $v = "0.1.$($env:GITHUB_RUN_NUMBER)"
+          "version=$v" >> $env:GITHUB_OUTPUT
+          $hasApp = Test-Path src/main.cpp
+          "app=$hasApp" >> $env:GITHUB_OUTPUT
+
+      - name: 빌드 (MSVC, Release)
+        shell: pwsh
+        run: |
+          cmake -S . -B build -A x64 "-DFE_VERSION=${{ steps.ver.outputs.version }}"
+          if ($LASTEXITCODE -ne 0) { throw "구성 실패" }
+          $targets = @("test_core")
+          if ("${{ steps.ver.outputs.app }}" -eq "True") { $targets += "FeatherCapture"; if (Test-Path aimodule/aimodule.cpp) { $targets += "FeatherCaptureAI" } }
+          cmake --build build --config Release --parallel --target $targets
+          if ($LASTEXITCODE -ne 0) { throw "빌드 실패" }
+
+      - name: 핵심 기능 자동 시험
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          ./build/Release/test_core.exe
+          if ($LASTEXITCODE -ne 0) { throw "핵심 기능 시험 실패" }
+
+      - name: 프로그램 자체 시험·화면 그림
+        if: steps.ver.outputs.app == 'True'
+        shell: pwsh
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          New-Item -ItemType Directory -Force build/Release/fonts | Out-Null
+          Copy-Item fonts/* build/Release/fonts/
+          $p = Start-Process build/Release/FeatherCapture.exe -ArgumentList "/shot", "$PWD/shots" -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "화면 그림 시간 초과" }
+          Get-ChildItem shots
+          if (Test-Path shots/selftest.txt) { Get-Content shots/selftest.txt }
+          if ($p.ExitCode -ne 0) { throw "프로그램 자체 시험 실패 ($($p.ExitCode))" }
+
+      - name: MSI 만들기 (WiX)
+        if: steps.ver.outputs.app == 'True'
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          wix build installer/FeatherCapture.wxs -arch x64 `
+            -d "Version=${{ steps.ver.outputs.version }}" -d "SrcDir=$PWD" -d "BinDir=$PWD/build/Release" `
+            -o "dist/FeatherCapture-${{ steps.ver.outputs.version }}.msi"
+          if ($LASTEXITCODE -ne 0) { throw "MSI 만들기 실패" }
+
+      - name: 설치 프로그램 만들기
+        if: steps.ver.outputs.app == 'True'
+        shell: pwsh
+        run: |
+          python -m pip install --quiet fonttools
+          python tools/subset_setup_fonts.py build/setup-fonts
+          cmake -S . -B build -A x64 "-DFE_VERSION=${{ steps.ver.outputs.version }}" `
+            "-DFE_SETUP_MSI=$PWD/dist/FeatherCapture-${{ steps.ver.outputs.version }}.msi" "-DFE_SETUP_FONTS=$PWD/build/setup-fonts"
+          if ($LASTEXITCODE -ne 0) { throw "구성 실패" }
+          cmake --build build --config Release --target FeatherCaptureSetup
+          if ($LASTEXITCODE -ne 0) { throw "설치 프로그램 빌드 실패" }
+          Copy-Item build/Release/FeatherCaptureSetup.exe dist/FeatherCaptureSetup-${{ steps.ver.outputs.version }}.exe
+
+      - name: 화면 그림 (설치 프로그램)
+        if: steps.ver.outputs.app == 'True'
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $p = Start-Process build/Release/FeatherCaptureSetup.exe -ArgumentList "/shot", "$PWD/shots" -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "화면 그림 시간 초과" }
+          Get-ChildItem shots
+
+      - name: 설치·지우기 시험 (화면 없이)
+        if: steps.ver.outputs.app == 'True'
+        shell: pwsh
+        run: |
+          $setup = "dist/FeatherCaptureSetup-${{ steps.ver.outputs.version }}.exe"
+          $p = Start-Process $setup -ArgumentList "/quiet" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { Get-Content "$env:TEMP/FeatherCaptureSetup.log" -Tail 60; throw "설치 실패 ($($p.ExitCode))" }
+          $exe = "$env:LOCALAPPDATA/Programs/FeatherCapture/FeatherCapture.exe"
+          if (-not (Test-Path $exe)) { throw "설치 후 실행 파일이 없음" }
+          if (-not (Test-Path "$env:LOCALAPPDATA/Programs/FeatherCapture/fonts/Paperlogy-6SemiBold.ttf")) { throw "글꼴이 설치되지 않음" }
+          $arp = Get-ItemProperty "HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/FeatherCapture"
+          if ($arp.DisplayVersion -ne "${{ steps.ver.outputs.version }}") { throw "앱 및 기능 등록이 맞지 않음" }
+          Write-Host "설치 확인: $exe"
+          Start-Sleep -Seconds 2
+          $cache = "$env:LOCALAPPDATA/FeatherCapture/Setup/FeatherCaptureSetup.exe"
+          $u = Start-Process $cache -ArgumentList "/uninstall", "/quiet" -PassThru -Wait
+          if ($u.ExitCode -ne 0) { Get-Content "$env:TEMP/FeatherCaptureUninstall.log" -Tail 60; throw "지우기 실패 ($($u.ExitCode))" }
+          Start-Sleep -Seconds 5
+          if (Test-Path $exe) { throw "지운 뒤에도 실행 파일이 남음" }
+          if (Test-Path "HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/FeatherCapture") { throw "앱 및 기능 항목이 남음" }
+          Write-Host "설치·지우기 시험 통과"
+
+      - name: 묶기
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          if (Test-Path shots) { Compress-Archive -Force -Path shots/* -DestinationPath dist/screenshots-${{ steps.ver.outputs.version }}.zip }
+
+      - name: 결과물 올리기
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FeatherCapture-${{ steps.ver.outputs.version }}
+          path: |
+            dist/*.exe
+            dist/*.msi
+            dist/*.zip
+
+      - name: 릴리스로 올리기
+        if: steps.ver.outputs.app == 'True'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $files = @(Get-ChildItem dist -File | Where-Object { $_.Extension -in ".exe", ".msi", ".zip" } | ForEach-Object { $_.FullName })
+          gh release create "v$v" $files --title "깃털 캡처 $v" --notes "자동 빌드 · 핵심 기능 시험·자체 시험·설치/지우기 시험 통과" --prerelease

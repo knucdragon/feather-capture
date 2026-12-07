@@ -1,0 +1,6 @@
+build/
+build-*/
+dist/
+*.o
+*.exe
+res/icon_preview.png

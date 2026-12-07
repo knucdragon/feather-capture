@@ -1,0 +1,46 @@
+#pragma code_page(65001)
+#include <windows.h>
+
+#ifndef FE_VERSION
+#define FE_VERSION "0.0.0"
+#define FE_VER_MAJOR 0
+#define FE_VER_MINOR 0
+#define FE_VER_PATCH 0
+#endif
+
+1 ICON "app.ico"
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "setup.manifest"
+
+// 토스페이스 아이콘 (원본 SVG)
+#include "tossface.rc"
+// 안에 넣을 MSI와 화면 글꼴(설치 화면에 쓰는 글자만 남긴 작은 글꼴) — CMake가 경로를 채움
+#include "setup_assets.rc"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION FE_VER_MAJOR,FE_VER_MINOR,FE_VER_PATCH,0
+PRODUCTVERSION FE_VER_MAJOR,FE_VER_MINOR,FE_VER_PATCH,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "041204b0"
+        BEGIN
+            VALUE "CompanyName", "깃털x"
+            VALUE "FileDescription", "깃털 탐색기 설치"
+            VALUE "FileVersion", FE_VERSION
+            VALUE "InternalName", "FeatherExplorerSetup"
+            VALUE "LegalCopyright", "깃털x · 글꼴 프리텐다드·페이퍼로지(OFL) · 아이콘 토스페이스(토스팀)"
+            VALUE "OriginalFilename", "FeatherExplorerSetup.exe"
+            VALUE "ProductName", "깃털 탐색기"
+            VALUE "ProductVersion", FE_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x412, 1200
+    END
+END

@@ -1,0 +1,367 @@
+// 깃털 캡처 — 핵심 기능 자동 시험 (이어 붙이기, PNG 글자 덩어리, ZIP·PDF·HWPX, 개인정보, 색인 검색, 표, 파일 이름)
+#include "../src/common.h"
+#include "../src/image.h"
+#include "../src/stitch.h"
+#include "../src/docs.h"
+#include "../src/pii.h"
+#include "../src/ocr.h"
+#include "../src/index.h"
+#include "../src/store.h"
+#include "../src/settings.h"
+#include "../src/gfx.h"
+#include "../src/util.h"
+#include <cstdio>
+#include <cstring>
+
+static int g_fail = 0, g_pass = 0;
+#define CHECK(cond, what)                                                         \
+    do {                                                                          \
+        if (cond) { ++g_pass; }                                                   \
+        else { ++g_fail; printf("  실패: %s (%s:%d)\n", what, __FILE__, __LINE__); } \
+    } while (0)
+
+void RunOnUi(std::function<void()> fn) { fn(); }
+
+// 줄마다 다른 무늬 (글자처럼 드문드문)
+static img::Image MakePage(int w, int h, uint32_t seed) {
+    img::Image im(w, h);
+    for (int y = 0; y < h; ++y) {
+        uint32_t s = (uint32_t)y * 2654435761u ^ seed;
+        for (int x = 0; x < w; ++x) {
+            s ^= s << 13; s ^= s >> 17; s ^= s << 5;
+            bool ink = (s & 7) == 0;
+            im.at(x, y) = ink ? img::Bgra((uint8_t)(s >> 8), (uint8_t)(y & 255), 40) : 0xFFFFFFFF;
+        }
+    }
+    return im;
+}
+
+static bool Same(const img::Image& a, const img::Image& b) {
+    return a.w == b.w && a.h == b.h && a.px == b.px;
+}
+
+static void TestStitch() {
+    printf("■ 스크롤 이어 붙이기\n");
+    const int W = 320, H = 400, HEAD = 36, FOOT = 24, C = 2600;
+    img::Image page = MakePage(W, C, 7);
+    img::Image head = MakePage(W, HEAD, 99), foot = MakePage(W, FOOT, 123);
+    const int view = H - HEAD - FOOT;
+    auto frame = [&](int s) {
+        img::Image f(W, H);
+        img::Blit(f, head, 0, 0);
+        img::Blit(f, img::Crop(page, {0, s, W, s + view}), 0, HEAD);
+        img::Blit(f, foot, 0, H - FOOT);
+        return f;
+    };
+    Stitcher st(false, 100000);
+    int s = 0;
+    st.Feed(frame(0));
+    while (s < C - view) {
+        s = std::min(C - view, s + 137);
+        st.Feed(frame(s));
+    }
+    img::Image got = st.Compose();
+    img::Image want(W, HEAD + C + FOOT);
+    img::Blit(want, head, 0, 0);
+    img::Blit(want, page, 0, HEAD);
+    img::Blit(want, foot, 0, HEAD + C);
+    CHECK(st.Header() == HEAD, "머리글 높이");
+    CHECK(st.Footer() == FOOT, "바닥글 높이");
+    CHECK(Same(got, want), "고정 머리글·바닥글이 한 번만 들어간 긴 그림");
+
+    // 되감기: 600까지 내렸다가 400으로 올림 → 400까지만
+    Stitcher r(false, 100000);
+    r.Feed(frame(0));
+    r.Feed(frame(300));
+    r.Feed(frame(600));
+    int sh = 0;
+    auto res = r.Feed(frame(400), &sh);
+    CHECK(res == Stitcher::Rewound && sh == -200, "되감으면 잘라 냄");
+    img::Image g2 = r.Compose();
+    CHECK(g2.h == HEAD + 400 + view + FOOT, "되감은 뒤 길이");
+
+    // 같은 화면이면 Same
+    CHECK(r.Feed(frame(400)) == Stitcher::Same, "움직임 없음 알아챔");
+
+    // 가로 스크롤
+    img::Image wide = img::Transpose(page);
+    Stitcher hz(true, 100000);
+    for (int x = 0; x <= wide.w - 300; x += 120) hz.Feed(img::Crop(wide, {x, 0, x + 300, wide.h}));
+    hz.Feed(img::Crop(wide, {wide.w - 300, 0, wide.w, wide.h}));
+    CHECK(Same(hz.Compose(), wide), "가로 스크롤 이어 붙이기");
+
+    // 최대 길이
+    Stitcher cap(false, 900);
+    Stitcher::Result last = Stitcher::First;
+    for (int y = 0; y <= C - view; y += 150) last = cap.Feed(frame(y));
+    CHECK(last == Stitcher::Full && cap.Compose().h == 900, "최대 길이에서 멈춤");
+}
+
+static void TestPng() {
+    printf("■ PNG 안 글자 기록\n");
+    img::Image im = MakePage(64, 48, 3);
+    std::vector<uint8_t> png;
+    CHECK(img::Encode(im, img::Format::Png, png), "PNG 만들기");
+    std::string text = "{\"글\":\"SEED LAB 사업계획서\"}";
+    CHECK(img::PngSetText(png, "FeatherX:OCR", text), "글자 넣기");
+    CHECK(img::PngSetText(png, "FeatherX:OCR", text + "x"), "같은 열쇠말 바꾸기");
+    std::string got;
+    CHECK(img::PngGetText(png, "FeatherX:OCR", got) && got == text + "x", "글자 읽기");
+    std::wstring tmp = util::Join(util::ExpandEnv(L"%TEMP%"), L"fc_test.png");
+    CHECK(img::WriteFileAtomic(tmp, png), "파일로 쓰기");
+    img::Image back;
+    CHECK(img::Load(tmp, back) && Same(back, im), "그림은 그대로");
+    DeleteFileW(tmp.c_str());
+    CHECK(img::Crc32((const uint8_t*)"123456789", 9) == 0xCBF43926u, "CRC32");
+    std::string h = img::Sha256Hex("abc", 3);
+    CHECK(h == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA-256");
+}
+
+static bool WellFormed(const std::string& xml) {
+    // 태그 짝 맞춤만 봄 (간단 검사)
+    std::vector<std::string> st;
+    size_t i = 0;
+    while ((i = xml.find('<', i)) != std::string::npos) {
+        size_t e = xml.find('>', i);
+        if (e == std::string::npos) return false;
+        std::string tag = xml.substr(i + 1, e - i - 1);
+        i = e + 1;
+        if (tag.empty() || tag[0] == '?' || tag[0] == '!') continue;
+        if (tag[0] == '/') {
+            std::string name = tag.substr(1);
+            if (st.empty() || st.back() != name) return false;
+            st.pop_back();
+            continue;
+        }
+        bool selfClose = tag.back() == '/';
+        std::string name = tag.substr(0, tag.find_first_of(" /"));
+        if (!selfClose) st.push_back(name);
+    }
+    return st.empty();
+}
+
+static void TestDocs() {
+    printf("■ ZIP·PDF·HWPX\n");
+    docs::ZipWriter z;
+    z.Add("mimetype", std::string("application/hwp+zip"));
+    z.Add("a/b.txt", std::string("hello"));
+    auto zip = z.Finish();
+    auto names = docs::ZipNames(zip);
+    CHECK(names.size() == 2 && names[0] == "mimetype", "ZIP 목록과 순서");
+    std::vector<uint8_t> got;
+    CHECK(docs::ZipRead(zip, "a/b.txt", got) && std::string(got.begin(), got.end()) == "hello", "ZIP 읽기");
+
+    std::vector<img::Image> pages = {MakePage(600, 400, 1), MakePage(400, 3000, 2)};
+    auto pdf = docs::BuildPdf(pages);
+    std::string s(pdf.begin(), pdf.end());
+    CHECK(s.rfind("%PDF-1.4", 0) == 0, "PDF 머리");
+    CHECK(s.find("%%EOF") != std::string::npos, "PDF 끝");
+    CHECK(s.find("/Count 1 ") == std::string::npos && s.find("/Type /Pages /Count") != std::string::npos, "PDF 쪽 목록");
+    // 긴 그림은 여러 쪽으로
+    size_t pagesN = 0, at = 0;
+    while ((at = s.find("/Type /Page /Parent", at)) != std::string::npos) { ++pagesN; ++at; }
+    CHECK(pagesN >= 3, "긴 그림은 여러 쪽");
+    // xref가 가리키는 곳이 객체 시작인지
+    size_t xr = s.find("\nxref\n");
+    bool xrefOk = xr != std::string::npos;
+    if (xrefOk) {
+        size_t line = s.find('\n', s.find('\n', xr + 6) + 1) + 1;   // 0번 다음 줄
+        for (int k = 1; k <= 3 && xrefOk; ++k) {
+            size_t off = std::strtoull(s.substr(line, 10).c_str(), nullptr, 10);
+            xrefOk = s.compare(off, std::to_string(k).size() + 6, std::to_string(k) + " 0 obj") == 0;
+            line += 20;
+        }
+    }
+    CHECK(xrefOk, "PDF 상호 참조 위치");
+
+    std::vector<docs::HwpxItem> items = {{MakePage(800, 300, 4), L"그림 1. 로그인 화면", L"설명 <특수문자> & 확인"},
+                                         {MakePage(200, 200, 5), L"그림 2. 결과", L""}};
+    auto hwpx = docs::BuildHwpx(L"단계 캡처 — 시험", items);
+    auto hn = docs::ZipNames(hwpx);
+    CHECK(!hn.empty() && hn[0] == "mimetype", "HWPX mimetype이 맨 앞");
+    std::vector<uint8_t> mt;
+    CHECK(docs::ZipRead(hwpx, "mimetype", mt) && std::string(mt.begin(), mt.end()) == "application/hwp+zip", "HWPX mimetype 내용");
+    std::vector<uint8_t> sec, head, cont, bin;
+    CHECK(docs::ZipRead(hwpx, "Contents/section0.xml", sec), "본문 있음");
+    CHECK(docs::ZipRead(hwpx, "Contents/header.xml", head), "머리 있음");
+    CHECK(docs::ZipRead(hwpx, "Contents/content.hpf", cont), "목록 있음");
+    CHECK(docs::ZipRead(hwpx, "BinData/BIN0001.png", bin) && bin.size() > 100, "그림 들어감");
+    std::string ss(sec.begin(), sec.end()), hs(head.begin(), head.end()), cs(cont.begin(), cont.end());
+    CHECK(ss.find("binaryItemIDRef=\"BIN0002\"") != std::string::npos, "그림 참조");
+    CHECK(ss.find("그림 1. 로그인 화면") != std::string::npos, "캡션");
+    CHECK(ss.find("&lt;특수문자&gt; &amp;") != std::string::npos, "특수 문자 바꿈");
+    CHECK(hs.find("<hh:binDataList itemCnt=\"2\">") != std::string::npos, "그림 목록");
+    CHECK(hs.find("paraProperties itemCnt=\"21\"") != std::string::npos && hs.find("<hh:paraPr id=\"20\"") != std::string::npos, "가운데 문단 모양");
+    CHECK(cs.find("href=\"BinData/BIN0001.png\" media-type=\"image/png\" isEmbeded=\"1\"") != std::string::npos, "목록 등록");
+    CHECK(WellFormed(ss) && WellFormed(hs) && WellFormed(cs), "XML 짝 맞음");
+}
+
+static void TestPii() {
+    printf("■ 개인정보 찾기\n");
+    auto kinds = [](const std::wstring& line, const std::wstring& ctx = L"") {
+        std::wstring k;
+        for (auto& s : pii::FindInText(line, ctx)) k += s.kind + L"|";
+        return k;
+    };
+    CHECK(kinds(L"주민번호 900101-1234567") == L"주민등록번호|", "주민등록번호");
+    CHECK(kinds(L"주민번호 900101 - 2******") == L"", "가린 번호는 형식이 다르면 안 잡음");
+    CHECK(kinds(L"연락처: 010-1234-5678") == L"휴대폰 번호|", "휴대폰");
+    CHECK(kinds(L"사무실 053-810-1234") == L"전화번호|", "전화");
+    CHECK(kinds(L"사업자등록번호 123-45-67890") == L"사업자등록번호|", "사업자등록번호");
+    CHECK(kinds(L"국민은행 123401-04-567890") == L"계좌번호|", "계좌번호(은행 이름 있음)");
+    CHECK(kinds(L"문서번호 123401-04-567890") == L"", "은행 말이 없으면 계좌로 보지 않음");
+    CHECK(kinds(L"카드 1234-5678-9012-3456") == L"카드번호|", "카드번호");
+    CHECK(kinds(L"메일 knuc.dragon@yu.ac.kr 로") == L"이메일|", "이메일");
+    CHECK(kinds(L"차량 12가 3456 주차") == L"차량번호|", "차량번호");
+    CHECK(kinds(L"작성일 2026-12-07, 금액 1,234,000원") == L"", "날짜·금액은 안 잡음");
+    // OCR 결과 → 위치
+    ocr::Result r;
+    r.words = {{L"연락처", {0, 0, 50, 20}, 0}, {L"010-1234-5678", {60, 0, 200, 20}, 0}, {L"끝", {210, 0, 230, 20}, 0}};
+    ocr::BuildLines(r);
+    auto hits = pii::Find(r);
+    CHECK(hits.size() == 1 && hits[0].rc.left <= 60 && hits[0].rc.right >= 200 && hits[0].rc.left > 40, "가릴 위치");
+}
+
+static void TestOcrJsonAndTable() {
+    printf("■ 판독 결과 형식·표\n");
+    ocr::Result r;
+    r.lang = L"ko";
+    // 2행 3열 표
+    r.words = {{L"이름", {10, 10, 60, 30}, 0}, {L"부서", {200, 10, 250, 30}, 0}, {L"연락처", {400, 10, 470, 30}, 0},
+               {L"홍길동", {10, 50, 70, 70}, 1}, {L"기술사업팀", {200, 50, 300, 70}, 1}, {L"053", {400, 50, 440, 70}, 1}};
+    ocr::BuildLines(r);
+    CHECK(r.lines.size() == 2 && r.lines[0].text == L"이름 부서 연락처", "줄 만들기");
+    std::string j = ocr::ToJson(r);
+    ocr::Result back;
+    CHECK(ocr::FromJson(j, back) && back.words.size() == 6 && back.lang == L"ko" && back.words[4].text == L"기술사업팀" &&
+              back.words[5].rc.right == 440,
+          "JSON 오가기");
+    auto t = ocr::Table(r);
+    CHECK(t.size() == 2 && t[0].size() == 3 && t[1][1] == L"기술사업팀", "표 나누기");
+    CHECK(ocr::TableTsv(r) == L"이름\t부서\t연락처\r\n홍길동\t기술사업팀\t053\r\n", "TSV");
+    CHECK(ocr::TableHtml(r).find("<td>") != std::string::npos, "HTML 표");
+    ocr::Result bad;
+    CHECK(!ocr::FromJson("{\"w\":[[1,2]]}", bad), "깨진 JSON은 거부");
+}
+
+static void TestIndex() {
+    printf("■ 공용 색인 검색\n");
+    std::wstring db = util::Join(util::ExpandEnv(L"%TEMP%"), L"fc_test_index.db");
+    DeleteFileW(db.c_str());
+    DeleteFileW((db + L"-wal").c_str());
+    DeleteFileW((db + L"-shm").c_str());
+    CHECK(idx::OpenAt(db), "색인 열기");
+    auto add = [](const wchar_t* path, const wchar_t* text, int64_t t) {
+        idx::Rec r;
+        r.path = path; r.capturedAt = t; r.app = L"chrome"; r.title = L"제목";
+        idx::Upsert(r);
+        idx::SetOcr(path, idx::OcrDone, L"ko", text, "");
+    };
+    add(L"C:\\캡처\\a.png", L"사업계획서 SEED LAB 발표 자료", 3000);
+    add(L"C:\\캡처\\b.png", L"SEED 지원과 LAB 운영은 따로", 2000);
+    add(L"C:\\캡처\\c.png", L"영남대학교기술지주 기술사업팀", 1000);
+    auto paths = [](const std::vector<idx::Rec>& v) {
+        std::wstring s;
+        for (auto& r : v) s += util::FileName(r.path);
+        return s;
+    };
+    CHECK(paths(idx::Search(L"SEED LAB", 10)) == L"a.png", "띄어 쓴 구절은 붙은 그대로만");
+    CHECK(paths(idx::Search(L"seed lab", 10)) == L"a.png", "대소문자 무시");
+    CHECK(paths(idx::Search(L"계획", 10)) == L"a.png", "두 글자 검색");
+    CHECK(paths(idx::Search(L"기술지주", 10)) == L"c.png", "한글 낱말 가운데");
+    CHECK(paths(idx::Search(L"LAB", 10)) == L"a.pngb.png", "세 글자 검색, 최신 순");
+    CHECK(paths(idx::Recent(2)) == L"a.pngb.png", "최근 목록");
+    CHECK(idx::Rename(L"C:\\캡처\\c.png", L"C:\\새 폴더\\c.png") && paths(idx::Search(L"새 폴더", 10)) == L"c.png", "경로 바꾸기도 검색");
+    idx::Rec r;
+    CHECK(idx::Get(L"c:\\새 폴더\\C.PNG", r) && r.text.find(L"기술사업팀") != std::wstring::npos, "경로 대소문자 무시");
+    CHECK(idx::Remove(L"C:\\캡처\\a.png") && paths(idx::Search(L"SEED LAB", 10)).empty(), "지우면 검색에서도 빠짐");
+    idx::Close();
+    DeleteFileW(db.c_str());
+}
+
+static void TestNames() {
+    printf("■ 파일 이름 규칙\n");
+    store::Meta m;
+    m.app = L"chrome";
+    m.title = L"사업계획서: 최종 <수정>?";
+    // 2026-12-07 20:35:12 (한국 시각) 근처 — 시간대에 따라 다르므로 형식만 봄
+    m.timeMs = 1796643312000LL;
+    std::wstring n = store::FileName(L"{날짜}_{시각}_{앱}", m, 7, L"png");
+    CHECK(n.size() == wcslen(L"2026-12-07_203512_chrome.png") && n.substr(n.size() - 11) == L"_chrome.png", "기본 규칙");
+    std::wstring t = store::FileName(L"{제목} {번호}", m, 7, L"jpg");
+    CHECK(t == L"사업계획서 최종 수정 0007.jpg", "쓸 수 없는 글자 바꿈");
+    CHECK(store::FileName(L"con", m, 1, L"png") == L"con_.png", "예약 이름 피함");
+    CHECK(store::CleanName(L"  a  .. ") == L"a", "끝 점·빈칸 정리");
+}
+
+static void TestImageOps() {
+    printf("■ 그림 다루기\n");
+    img::Image im(10, 10, 0xFFFF0000);
+    img::Fill(im, {2, 2, 5, 5}, 0xFF00FF00);
+    CHECK(im.at(3, 3) == 0xFF00FF00 && im.at(6, 6) == 0xFFFF0000, "채우기");
+    img::Image c = img::Crop(im, {2, 2, 5, 5});
+    CHECK(c.w == 3 && c.h == 3 && c.at(0, 0) == 0xFF00FF00, "자르기");
+    img::Image t = img::Transpose(MakePage(7, 5, 9));
+    CHECK(t.w == 5 && t.h == 7 && Same(img::Transpose(t), MakePage(7, 5, 9)), "돌리기");
+    img::Image p = MakePage(40, 40, 11);
+    img::Pixelate(p, {0, 0, 40, 40}, 8);
+    CHECK(p.at(0, 0) == p.at(7, 7) && p.at(0, 0) == p.at(3, 5), "모자이크");
+    CHECK(img::DiffRatio(MakePage(200, 100, 1), MakePage(200, 100, 1)) == 0.0, "같은 그림 차이 0");
+    CHECK(img::DiffRatio(MakePage(200, 100, 1), img::Image(200, 100, 0xFF000000)) > 0.5, "다른 그림 차이 큼");
+    img::Image s = img::Scale(MakePage(100, 50, 3), 50, 25);
+    CHECK(s.w == 50 && s.h == 25, "크기 바꾸기");
+}
+
+#if defined(_MSC_VER)
+static void TestOcrEngine() {
+    printf("■ 윈도 글자 인식\n");
+    if (!ocr::Available()) { printf("  (이 PC에 글자 인식 엔진이 없어 건너뜀)\n"); return; }
+    printf("  엔진 언어: %ls, 한국어: %s\n", ocr::EngineLanguage().c_str(), ocr::KoreanAvailable() ? "있음" : "없음");
+    // GDI로 글자를 그려 읽어 봄
+    const int W = 900, H = 160;
+    HDC dc = CreateCompatibleDC(nullptr);
+    BITMAPINFO bi{};
+    bi.bmiHeader = {sizeof(BITMAPINFOHEADER), W, -H, 1, 32, BI_RGB};
+    void* bits = nullptr;
+    HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    HGDIOBJ old = SelectObject(dc, bmp);
+    RECT rc{0, 0, W, H};
+    FillRect(dc, &rc, (HBRUSH)GetStockObject(WHITE_BRUSH));
+    HFONT f = CreateFontW(64, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, L"Arial");
+    SelectObject(dc, f);
+    SetBkMode(dc, TRANSPARENT);
+    TextOutW(dc, 30, 40, L"FEATHER CAPTURE 2026", 20);
+    GdiFlush();
+    img::Image im(W, H);
+    memcpy(im.px.data(), bits, (size_t)W * H * 4);
+    for (auto& p : im.px) p |= 0xFF000000u;
+    SelectObject(dc, old);
+    DeleteObject(f);
+    DeleteObject(bmp);
+    DeleteDC(dc);
+    auto r = ocr::Recognize(im);
+    std::wstring text = util::Upper(r.Text(false));
+    printf("  읽은 글: %ls\n", text.c_str());
+    CHECK(r.ok && text.find(L"FEATHER") != std::wstring::npos && text.find(L"2026") != std::wstring::npos, "영문·숫자 읽기");
+    CHECK(!r.words.empty() && r.words[0].rc.left >= 20 && r.words[0].rc.left <= 50, "낱말 위치");
+}
+#endif
+
+int wmain() {
+    SetConsoleOutputCP(CP_UTF8);
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    gfx::Init();
+    TestStitch();
+    TestPng();
+    TestDocs();
+    TestPii();
+    TestOcrJsonAndTable();
+    TestIndex();
+    TestNames();
+    TestImageOps();
+#if defined(_MSC_VER)
+    TestOcrEngine();
+#endif
+    printf("\n통과 %d · 실패 %d\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
