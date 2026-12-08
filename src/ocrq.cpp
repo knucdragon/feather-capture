@@ -75,6 +75,8 @@ void Run() {
 }
 } // namespace
 
+void ProcessNow(const std::wstring& path) { Process(path); }
+
 void Start(HWND notify) {
     notifyWnd = notify;
     if (worker.joinable()) return;

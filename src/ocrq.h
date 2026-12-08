@@ -9,6 +9,7 @@ void Stop();
 void Enqueue(const std::wstring& path, bool urgent);
 void ScanFolder(const std::wstring& dir); // 저장 폴더의 색인에 없는 그림을 찾아 줄에 넣음 (뒤에서)
 int Pending();
+void ProcessNow(const std::wstring& path); // 바로 판독 (자체 시험용, 부른 스레드에서)
 bool Busy();
 
 } // namespace ocrq

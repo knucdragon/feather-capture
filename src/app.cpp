@@ -657,6 +657,34 @@ int Shots(const std::wstring& dir) {
     } else {
         rep.Check(true, L"윈도 글자 인식 엔진 없음 (건너뜀)");
     }
+    // 깃털파인더 연동 표본: 실제 저장·판독 흐름으로 PNG·JPG·BMP를 만들고 공용 색인과 함께 내보냄
+    // (깃털파인더 시험이 이 파일로 그림 안 기록·공용 색인을 읽음 — shots/interop)
+    std::vector<std::wstring> interop;
+    if (ocr::Available()) {
+        int fmt0 = Cfg().format;
+        bool embed0 = Cfg().embedOcr, ocr0 = Cfg().ocrEnabled;
+        Cfg().embedOcr = true;
+        Cfg().ocrEnabled = true;
+        const wchar_t* fmtName[] = {L"PNG", L"JPG", L"BMP"};
+        for (int f = 0; f < 3; ++f) {
+            Cfg().format = f;
+            store::Meta m = meta;
+            m.app = L"interop";
+            m.title = std::wstring(L"연동 표본 ") + fmtName[f] + L" \"따옴표\" & <꺾쇠>";
+            m.timeMs = idx::NowMs();
+            std::wstring p = store::SaveCapture(sample, m);
+            if (!p.empty()) ocrq::ProcessNow(p);
+            idx::Rec ir;
+            std::string json;
+            bool embedded = f == 2 || store::ReadEmbeddedOcr(p, json);   // BMP는 기록할 곳이 없음 → 색인만
+            rep.Check(!p.empty() && idx::Get(p, ir) && ir.ocrState == idx::OcrDone && !ir.words.empty() && embedded,
+                      std::wstring(L"깃털파인더 연동 표본 ") + fmtName[f]);
+            if (!p.empty()) interop.push_back(p);
+        }
+        Cfg().format = fmt0;
+        Cfg().embedOcr = embed0;
+        Cfg().ocrEnabled = ocr0;
+    }
     // AI 모듈
     if (ai::Available()) {
         img::Image bg = sample;
@@ -704,6 +732,20 @@ int Shots(const std::wstring& dir) {
     img::WriteFileAtomic(util::Join(dir, L"selftest.txt"), std::vector<uint8_t>(u8.begin(), u8.end()));
     editor::CloseAll();
     idx::Close();
+    // 연동 표본 내보내기: 색인을 닫아(WAL 정리) 그림과 함께 복사 — 그림은 고친 시각 그대로
+    if (!interop.empty()) {
+        std::wstring out = util::Join(dir, L"interop");
+        SHCreateDirectoryExW(nullptr, out.c_str(), nullptr);
+        CopyFileW(util::Join(work, L"index.db").c_str(), util::Join(out, L"image-text.db").c_str(), FALSE);
+        std::wstring list;
+        for (auto& p : interop) {
+            std::wstring name = p.substr(p.find_last_of(L"\\/") + 1);
+            CopyFileW(p.c_str(), util::Join(out, name).c_str(), FALSE);
+            list += p + L"\t" + name + L"\r\n";
+        }
+        std::string u = util::ToUtf8(list);
+        img::WriteFileAtomic(util::Join(out, L"paths.txt"), std::vector<uint8_t>(u.begin(), u.end()));
+    }
     return rep.fails;
 }
 
