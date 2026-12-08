@@ -153,6 +153,8 @@ std::wstring ValidateName(const std::wstring& name) {
 }
 
 std::wstring UniqueName(const std::wstring& dir, const std::wstring& name, bool isDir) {
+    // 같은 이름이 없으면 그대로 (예전에는 늘 " (2)"가 붙었음)
+    if (GetFileAttributesW(LongPath(Join(dir, name)).c_str()) == INVALID_FILE_ATTRIBUTES) return name;
     std::wstring stem = isDir ? name : StripExtension(name);
     std::wstring ext = isDir ? L"" : Extension(name);
     // 이미 "이름 (3)" 꼴이면 숫자 떼고 다시 매김

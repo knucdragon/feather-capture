@@ -312,6 +312,18 @@ static void TestNames() {
     CHECK(t == L"사업계획서 최종 수정 0007.jpg", "쓸 수 없는 글자 바꿈");
     CHECK(store::FileName(L"con", m, 1, L"png") == L"con_.png", "예약 이름 피함");
     CHECK(store::CleanName(L"  a  .. ") == L"a", "끝 점·빈칸 정리");
+    // 같은 이름 피하기: 없으면 그대로, 있으면 (2)·(3)
+    std::wstring dir = util::Join(util::ExpandEnv(L"%TEMP%"), L"fc_test_names");
+    CreateDirectoryW(dir.c_str(), nullptr);
+    DeleteFileW(util::Join(dir, L"캡처.png").c_str());
+    DeleteFileW(util::Join(dir, L"캡처 (2).png").c_str());
+    CHECK(util::UniqueName(dir, L"캡처.png", false) == L"캡처.png", "같은 이름이 없으면 그대로");
+    CloseHandle(CreateFileW(util::Join(dir, L"캡처.png").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr));
+    CHECK(util::UniqueName(dir, L"캡처.png", false) == L"캡처 (2).png", "있으면 (2)");
+    CloseHandle(CreateFileW(util::Join(dir, L"캡처 (2).png").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr));
+    CHECK(util::UniqueName(dir, L"캡처.png", false) == L"캡처 (3).png", "있으면 (3)");
+    DeleteFileW(util::Join(dir, L"캡처.png").c_str());
+    DeleteFileW(util::Join(dir, L"캡처 (2).png").c_str());
 }
 
 static void TestImageOps() {
