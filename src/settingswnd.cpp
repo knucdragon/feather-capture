@@ -128,7 +128,7 @@ public:
         RECT wa = mi.rcWork;
         float s = DpiScale(nullptr);
         int w = (int)(880 * s), h = std::min((int)(700 * s), (int)(wa.bottom - wa.top - 40));
-        if (!CreateTop(L"설정 — 깃털 캡처", WS_OVERLAPPEDWINDOW & ~WS_MAXIMIZEBOX, 0, nullptr, wa.left + (wa.right - wa.left - w) / 2,
+        if (!CreateTop(L"설정 — 깃털찰칵", WS_OVERLAPPEDWINDOW & ~WS_MAXIMIZEBOX, 0, nullptr, wa.left + (wa.right - wa.left - w) / 2,
                        wa.top + (wa.bottom - wa.top - h) / 2, w, h))
             return false;
         EnsureGdiFonts();
@@ -182,7 +182,7 @@ public:
             break;
         case 2:
             rows.push_back(Head(L"PrtScn 키"));
-            rows.push_back(Tog(L"PrtScn 키를 깃털 캡처가 씀", L"PrtScn 영역 · Alt+PrtScn 창 · Shift+PrtScn 전체 화면 · Ctrl+PrtScn 모니터", c.usePrintScreen));
+            rows.push_back(Tog(L"PrtScn 키를 깃털찰칵이 씀", L"PrtScn 영역 · Alt+PrtScn 창 · Shift+PrtScn 전체 화면 · Ctrl+PrtScn 모니터", c.usePrintScreen));
             rows.push_back(Head(L"캡처 단축키 (누르고 새 키 조합 입력 · Delete 지우기)"));
             for (int cmd = CmdRegion; cmd < CmdCount; ++cmd) rows.push_back(HotkeyRow(cmd));
             rows.push_back(Button(L"알캡처 방식 기본값으로", L"Ctrl+Shift+글자", L"되돌리기", [this] {
@@ -244,7 +244,7 @@ public:
             rows.push_back(Head(L"시작"));
             Row r;
             r.kind = K::Toggle;
-            r.label = L"윈도를 켜면 깃털 캡처 실행";
+            r.label = L"윈도를 켜면 깃털찰칵 실행";
             r.desc = L"알림 영역에서 기다림";
             r.getB = [] { return AutoStart(); };
             r.setB = [](bool v) { SetAutoStart(v); };
@@ -263,7 +263,7 @@ public:
             rows.push_back(Info(ai::Available() ? L"설치되어 있음" : L"설치되어 있지 않음",
                                 L"배경 지우기·화질 개선·AI 지우개 (선택 설치). 설치 프로그램을 다시 실행해 고를 수 있음"));
             rows.push_back(Head(L"정보"));
-            rows.push_back(Info(std::wstring(L"깃털 캡처 ") + APP_VERSION, L"깃털x 프로그램 · 글꼴 페이퍼로지·프리텐다드 · 아이콘 토스페이스"));
+            rows.push_back(Info(std::wstring(L"깃털찰칵 ") + APP_VERSION, L"깃털x 프로그램 · 글꼴 페이퍼로지·프리텐다드 · 아이콘 토스페이스"));
             rows.push_back(Button(L"설정 파일", util::Join(Settings::Dir(), L"settings.ini"), L"폴더 열기",
                                   [] { ShellExecuteW(nullptr, L"open", Settings::Dir().c_str(), nullptr, nullptr, SW_SHOWNORMAL); }));
             break;

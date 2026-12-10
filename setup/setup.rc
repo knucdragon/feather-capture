@@ -30,12 +30,12 @@ BEGIN
         BLOCK "041204b0"
         BEGIN
             VALUE "CompanyName", "깃털x"
-            VALUE "FileDescription", "깃털 캡처 설치"
+            VALUE "FileDescription", "깃털찰칵 설치"
             VALUE "FileVersion", FE_VERSION
             VALUE "InternalName", "FeatherCaptureSetup"
             VALUE "LegalCopyright", "깃털x · 글꼴 프리텐다드·페이퍼로지(OFL) · 아이콘 토스페이스(토스팀)"
             VALUE "OriginalFilename", "FeatherCaptureSetup.exe"
-            VALUE "ProductName", "깃털 캡처"
+            VALUE "ProductName", "깃털찰칵"
             VALUE "ProductVersion", FE_VERSION
         END
     END

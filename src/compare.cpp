@@ -40,7 +40,7 @@ public:
         GetMonitorInfoW(MonitorFromPoint(c, MONITOR_DEFAULTTONEAREST), &mi);
         RECT wa = mi.rcWork;
         int w = (int)((wa.right - wa.left) * 0.8), h = (int)((wa.bottom - wa.top) * 0.82);
-        if (!CreateTop(L"전후 비교 — 깃털 캡처", WS_OVERLAPPEDWINDOW, 0, nullptr, wa.left + (wa.right - wa.left - w) / 2,
+        if (!CreateTop(L"전후 비교 — 깃털찰칵", WS_OVERLAPPEDWINDOW, 0, nullptr, wa.left + (wa.right - wa.left - w) / 2,
                        wa.top + (wa.bottom - wa.top - h) / 2, w, h))
             return false;
         ShowWindow(hwnd_, SW_SHOW);

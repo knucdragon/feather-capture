@@ -242,10 +242,10 @@ Outcome Send(const std::vector<Item>& items, const std::wstring& title, std::wst
     }
     std::wstring dir = util::Join(Cfg().SaveFolder(), L"한글 문서");
     SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
-    std::wstring name = store::CleanName(title.empty() ? L"깃털 캡처" : title) + L"_" + store::FormatTime(0, L"yyyy-MM-dd_HHmmss") + L".hwpx";
+    std::wstring name = store::CleanName(title.empty() ? L"깃털찰칵" : title) + L"_" + store::FormatTime(0, L"yyyy-MM-dd_HHmmss") + L".hwpx";
     std::wstring path = util::UniqueName(dir, name, false);
     path = util::Join(dir, path);
-    if (!docs::WriteHwpx(path, title.empty() ? L"깃털 캡처" : title, list)) {
+    if (!docs::WriteHwpx(path, title.empty() ? L"깃털찰칵" : title, list)) {
         if (err) *err = L"HWPX 파일을 만들지 못함";
         return Outcome::Failed;
     }

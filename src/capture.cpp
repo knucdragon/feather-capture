@@ -51,7 +51,7 @@ store::Meta MetaOf(HWND hwnd) {
     wchar_t t[512] = {};
     GetWindowTextW(top, t, 512);
     m.title = t;
-    // 깃털 캡처 자신이나 바탕 화면이면 이름을 비움
+    // 깃털찰칵 자신이나 바탕 화면이면 이름을 비움
     if (util::Lower(m.app) == L"explorer") {
         wchar_t cls[64] = {};
         GetClassNameW(top, cls, 64);

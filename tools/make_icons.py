@@ -1,4 +1,4 @@
-"""깃털x 아이콘 가족 '깃털이'(알 시리즈)로 깃털 캡처 아이콘을 만듦.
+"""깃털x 아이콘 가족 '깃털이'(알 시리즈)로 깃털찰칵 아이콘을 만듦 (깃털찰칵은 빵모자 쓰고 사진기 든 깃털이).
 
 같은 깃털 캐릭터(눈·볼·입) + 프로그램마다 색과 오른쪽 아래 소품만 바꿈.
 큰 크기(32px 이상)는 얼굴·소품까지, 작은 크기(16~24px)는 또렷하게 줄인 모양을 따로 그림.
@@ -26,7 +26,7 @@ APPS = {
     "capture": ("#FFA8C5", "#E64980", "#C2255C", "camera"),
 }
 LABEL = {"pdf": "깃털 PDF", "browser": "깃털 브라우저", "player": "깃털 플레이어", "view": "깃털뷰", "explorer": "깃털 탐색기",
-         "capture": "깃털 캡처"}
+         "capture": "깃털찰칵"}
 
 # 깃털 몸통 (256 기준)
 VANE = ("M142 12 C178 44 198 96 194 142 C190 186 160 214 126 216 "
@@ -133,7 +133,84 @@ def badge(kind, s):
     return ""
 
 
+# 깃털찰칵: 빵모자를 쓴 깃털이가 사진기를 들고 있는 모습 (다른 가족과 달리 소품 대신 캐릭터가 직접 듦)
+PINK_L, PINK_D, QUILL = "#FFA8C5", "#E64980", "#C2255C"
+
+
+def chalkak_svg(small=False, beret="#4263EB", beret_d="#364FC7", cam="#343A40"):
+    body = ("M128 38 C172 58 194 106 190 150 C186 192 160 216 128 218 "
+            "C96 216 70 192 66 150 C62 106 84 58 128 38 Z")
+    notch = ('<path d="M194 96 L164 116 L192 112 Z" fill="#000"/>'
+             '<path d="M62 126 L88 140 L64 142 Z" fill="#000"/>')
+    if small:
+        # 16~24px: 얼굴 없이 모자·몸·사진기만 크게
+        return (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">'
+            f'<defs><linearGradient id="g" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="{PINK_L}"/>'
+            f'<stop offset="1" stop-color="{PINK_D}"/></linearGradient></defs>'
+            f'<path d="M128 30 C178 52 206 104 202 150 C198 196 166 222 128 224 C90 222 58 196 54 150 C50 104 78 52 128 30 Z" fill="url(#g)"/>'
+            # 빵모자
+            f'<g transform="rotate(-10 128 48)"><ellipse cx="134" cy="50" rx="82" ry="30" fill="{beret}"/>'
+            f'<rect x="124" y="10" width="18" height="20" rx="7" fill="{beret}"/></g>'
+            # 사진기
+            f'<rect x="60" y="104" width="54" height="30" rx="10" fill="{cam}" stroke="#fff" stroke-width="10"/>'
+            f'<rect x="20" y="126" width="216" height="112" rx="30" fill="{cam}" stroke="#fff" stroke-width="10"/>'
+            f'<rect x="60" y="110" width="54" height="30" rx="10" fill="{cam}"/>'
+            '<circle cx="128" cy="182" r="40" fill="#fff"/><circle cx="128" cy="182" r="22" fill="#1C7ED6"/>'
+            '<rect x="182" y="142" width="34" height="16" rx="6" fill="#FFD43B"/>'
+            '</svg>')
+    face = (
+        '<ellipse cx="106" cy="108" rx="11" ry="14" fill="#212529"/>'
+        '<ellipse cx="150" cy="108" rx="11" ry="14" fill="#212529"/>'
+        '<circle cx="110" cy="102" r="4" fill="#fff"/><circle cx="154" cy="102" r="4" fill="#fff"/>'
+        '<ellipse cx="88" cy="130" rx="13" ry="8" fill="#FF8FA3" opacity="0.8"/>'
+        '<ellipse cx="168" cy="130" rx="13" ry="8" fill="#FF8FA3" opacity="0.8"/>'
+        '<path d="M118 126 Q128 136 138 126" fill="none" stroke="#212529" stroke-width="6" stroke-linecap="round"/>')
+    beret_g = (
+        '<g transform="rotate(-12 130 50)">'
+        f'<path d="M64 58 C60 34 100 20 138 22 C178 24 204 40 198 58 C186 70 90 72 64 58 Z" fill="{beret}"/>'
+        f'<path d="M66 56 C96 68 170 68 197 56 C196 64 190 70 180 72 C150 78 100 78 76 70 C70 68 66 62 66 56 Z" fill="{beret_d}"/>'
+        f'<rect x="128" y="8" width="12" height="18" rx="5" fill="{beret_d}"/>'
+        '<ellipse cx="112" cy="34" rx="22" ry="7" fill="#fff" opacity="0.28"/>'
+        '</g>')
+    camera = (
+        # 손잡이 팔 (몸에서 사진기 양옆으로)
+        f'<path d="M80 150 Q64 158 62 176" fill="none" stroke="{PINK_D}" stroke-width="12" stroke-linecap="round"/>'
+        f'<path d="M176 150 Q192 158 194 176" fill="none" stroke="{PINK_D}" stroke-width="12" stroke-linecap="round"/>'
+        # 몸체
+        f'<rect x="90" y="134" width="30" height="16" rx="6" fill="{cam}"/>'
+        f'<rect x="66" y="144" width="124" height="70" rx="18" fill="{cam}"/>'
+        '<rect x="66" y="144" width="124" height="18" rx="9" fill="#fff" opacity="0.10"/>'
+        '<rect x="76" y="136" width="14" height="9" rx="4" fill="#F06595"/>'
+        '<rect x="160" y="154" width="20" height="10" rx="4" fill="#FFD43B"/>'
+        # 렌즈
+        '<circle cx="128" cy="180" r="27" fill="#F1F3F5"/><circle cx="128" cy="180" r="19" fill="#1C7ED6"/>'
+        '<circle cx="128" cy="180" r="9" fill="#0B3D91"/><circle cx="121" cy="173" r="5" fill="#fff" opacity="0.9"/>'
+        # 손 (사진기 양옆을 잡음)
+        f'<circle cx="64" cy="180" r="12" fill="{PINK_L}" stroke="{PINK_D}" stroke-width="4"/>'
+        f'<circle cx="192" cy="180" r="12" fill="{PINK_L}" stroke="{PINK_D}" stroke-width="4"/>')
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">'
+        '<defs>'
+        f'<linearGradient id="g" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="{PINK_L}"/>'
+        f'<stop offset="1" stop-color="{PINK_D}"/></linearGradient>'
+        '<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">'
+        f'<rect width="256" height="256" fill="#fff"/>{notch}</mask>'
+        '<filter id="sh" x="-20%" y="-20%" width="140%" height="140%">'
+        '<feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#000" flood-opacity="0.18"/></filter>'
+        '</defs>'
+        '<g filter="url(#sh)">'
+        f'<path d="M128 206 C127 226 124 238 116 250" fill="none" stroke="{QUILL}" stroke-width="12" stroke-linecap="round"/>'
+        f'<path d="{body}" fill="url(#g)" mask="url(#m)"/>'
+        '<ellipse cx="96" cy="84" rx="16" ry="26" fill="#fff" opacity="0.25" transform="rotate(28 96 84)"/>'
+        f'{face}{beret_g}{camera}'
+        '</g></svg>')
+
+
+
 def svg(app, small=False):
+    if app == "capture":
+        return chalkak_svg(small)
     light, deep, quill, kind = APPS[app]
     mask = "".join(f'<path d="{n}" fill="#000"/>' for n in NOTCHES)
     tilt = "translate(-22 -4) rotate(24 128 128) scale(0.9) translate(14 8)"

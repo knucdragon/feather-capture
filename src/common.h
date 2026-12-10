@@ -1,4 +1,4 @@
-// 깃털 캡처 (FeatherCapture) — 공통 헤더
+// 깃털찰칵 (FeatherCapture) — 공통 헤더
 #pragma once
 
 #ifndef UNICODE
@@ -34,7 +34,7 @@
 #include <mutex>
 #include <cstdint>
 
-#define APP_NAME L"깃털 캡처"
+#define APP_NAME L"깃털찰칵"
 #define APP_ID L"FeatherCapture"
 // 빌드할 때 CMake가 FE_VERSION="0.1.N"을 넘겨줌
 #ifndef FE_VERSION

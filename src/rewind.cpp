@@ -92,7 +92,7 @@ public:
         RECT wa = mi.rcWork;
         int w = (int)((wa.right - wa.left) * 0.75), h = (int)((wa.bottom - wa.top) * 0.8);
         sel = (int)frames.size() - 1;
-        if (!CreateTop(L"되감기 캡처 — 깃털 캡처", WS_OVERLAPPEDWINDOW, 0, nullptr, wa.left + (wa.right - wa.left - w) / 2,
+        if (!CreateTop(L"되감기 캡처 — 깃털찰칵", WS_OVERLAPPEDWINDOW, 0, nullptr, wa.left + (wa.right - wa.left - w) / 2,
                        wa.top + (wa.bottom - wa.top - h) / 2, w, h))
             return false;
         Load();

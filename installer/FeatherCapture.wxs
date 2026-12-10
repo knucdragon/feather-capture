@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 깃털 캡처 설치 파일 (사용자별 설치, 관리자 권한 불필요)
+<!-- 깃털찰칵 설치 파일 (사용자별 설치, 관리자 권한 불필요)
      화면은 우리 설치 프로그램(FeatherCaptureSetup.exe)이 맡고, 이 MSI는 그 안에 들어가 화면 없이 실행됨.
      '앱 및 기능' 항목도 설치 프로그램이 등록하므로 MSI 자체 항목은 숨김.
      AI 편집 모듈(FeatherCaptureAI.dll)은 선택 설치: 기본 설치 수준(1)보다 높은 1000이라 ADDLOCAL로 골라야 깔림 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="깃털 캡처" Manufacturer="깃털x" Version="$(var.Version)"
+  <Package Name="깃털찰칵" Manufacturer="깃털x" Version="$(var.Version)"
            UpgradeCode="3C7A9E52-8B14-4D6F-A2E0-FCA9C0B1E7D3" Scope="perUser" Language="1042" Codepage="949">
-    <SummaryInformation Description="깃털 캡처 설치" Manufacturer="깃털x" Codepage="949" />
-    <MajorUpgrade DowngradeErrorMessage="더 새로운 깃털 캡처가 이미 설치되어 있습니다." Schedule="afterInstallInitialize" />
+    <SummaryInformation Description="깃털찰칵 설치" Manufacturer="깃털x" Codepage="949" />
+    <MajorUpgrade DowngradeErrorMessage="더 새로운 깃털찰칵이 이미 설치되어 있습니다." Schedule="afterInstallInitialize" />
     <MediaTemplate EmbedCab="yes" />
 
     <Icon Id="AppIcon" SourceFile="$(var.SrcDir)\res\app.ico" />
@@ -42,9 +42,9 @@
         <RemoveFolder Id="RmFonts" Directory="FontsDir" On="uninstall" />
       </Component>
       <Component Id="StartMenu" Directory="ProgramMenuFolder" Guid="B0A90F46-E455-48A2-801B-F171B7A9B0A9">
-        <Shortcut Id="StartMenuShortcut" Name="깃털 캡처" Description="화면 캡처 · 그림 속 글자까지 찾기"
+        <Shortcut Id="StartMenuShortcut" Name="깃털찰칵" Description="화면 캡처 · 그림 속 글자까지 찾기"
                   Target="[INSTALLFOLDER]FeatherCapture.exe" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon" />
-        <Shortcut Id="StartMenuLibrary" Name="깃털 캡처 보관함" Description="캡처한 그림을 글자로 찾기"
+        <Shortcut Id="StartMenuLibrary" Name="깃털찰칵 보관함" Description="캡처한 그림을 글자로 찾기"
                   Target="[INSTALLFOLDER]FeatherCapture.exe" Arguments="/library" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon" />
         <RegistryValue Root="HKCU" Key="Software\FeatherCapture" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
       </Component>
@@ -60,7 +60,7 @@
       <RegistryValue Root="HKCU" Key="Software\FeatherCapture" Name="AiModule" Type="integer" Value="1" KeyPath="yes" />
     </Component>
 
-    <Feature Id="Main" Title="깃털 캡처" Level="1" AllowAbsent="no">
+    <Feature Id="Main" Title="깃털찰칵" Level="1" AllowAbsent="no">
       <ComponentGroupRef Id="AppFiles" />
     </Feature>
     <Feature Id="AiModule" Title="AI 편집 모듈" Description="배경 지우기·화질 개선·AI 지우개" Level="1000">

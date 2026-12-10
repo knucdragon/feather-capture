@@ -1,4 +1,4 @@
-// 깃털 캡처 설치 프로그램 — 우리 스타일(깃털이·페이퍼로지·프리텐다드·토스페이스)로 꾸민 설치·업데이트·지우기 화면
+// 깃털찰칵 설치 프로그램 — 우리 스타일(깃털이·페이퍼로지·프리텐다드·토스페이스)로 꾸민 설치·업데이트·지우기 화면
 //  - 안에 넣은 MSI를 화면 없이 실행하고 진행 상황만 받아 우리 화면에 보여 줌 (사용자별 설치, 관리자 권한 불필요)
 //  - 설치를 마치면 이 설치 파일을 사용자 폴더에 보관해 '앱 및 기능'의 제거 단추가 같은 화면을 쓰도록 등록
 //  명령: /uninstall (지우기 화면), /quiet (화면 없이), /shot <폴더> (화면 확인용 그림)
@@ -70,13 +70,18 @@ std::wstring ExePath() {
 
 std::wstring CacheDir() { return util::Join(KnownFolder(FOLDERID_LocalAppData), L"FeatherCapture\\Setup"); }
 std::wstring CachedSetup() { return util::Join(CacheDir(), L"FeatherCaptureSetup.exe"); }
-std::wstring DesktopLink() { return util::Join(KnownFolder(FOLDERID_Desktop), L"깃털 캡처.lnk"); }
+std::wstring DesktopLink() { return util::Join(KnownFolder(FOLDERID_Desktop), L"깃털찰칵.lnk"); }
+// 옛 이름(깃털 캡처) 바로 가기 — 새 이름으로 바꿔 둠
+std::wstring OldDesktopLink() { return util::Join(KnownFolder(FOLDERID_Desktop), L"깃털 캡처.lnk"); }
+bool HasDesktopLink() {
+    return GetFileAttributesW(DesktopLink().c_str()) != INVALID_FILE_ATTRIBUTES || GetFileAttributesW(OldDesktopLink().c_str()) != INVALID_FILE_ATTRIBUTES;
+}
 std::wstring InstalledExe(const Installed& in) {
     std::wstring dir = in.dir.empty() ? util::Join(KnownFolder(FOLDERID_LocalAppData), L"Programs\\FeatherCapture") : in.dir;
     return util::Join(dir, L"FeatherCapture.exe");
 }
 
-// 깃털 캡처 설정 파일에서 PrtScn 사용 여부 읽기 (없으면 켬)
+// 깃털찰칵 설정 파일에서 PrtScn 사용 여부 읽기 (없으면 켬)
 bool PrtScnOn() {
     std::wstring ini = util::Join(KnownFolder(FOLDERID_RoamingAppData), L"FeatherCapture\\settings.ini");
     HANDLE h = CreateFileW(ini.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
@@ -98,7 +103,7 @@ bool AiInstalled(const Installed& in) {
     return MsiQueryFeatureStateW(in.productCode.c_str(), L"AiModule") == INSTALLSTATE_LOCAL;
 }
 
-// 떠 있는 깃털 캡처를 닫고 끝날 때까지 기다림
+// 떠 있는 깃털찰칵을 닫고 끝날 때까지 기다림
 void QuitRunningApp() {
     HWND ipc = FindWindowW(L"FeatherCaptureMain", nullptr);
     if (!ipc) return;
@@ -145,6 +150,7 @@ bool ExtractMsi(std::wstring& outPath) {
 
 void MakeDesktopLink(const std::wstring& exe, bool on) {
     std::wstring lnk = DesktopLink();
+    DeleteFileW(OldDesktopLink().c_str());
     if (!on) { DeleteFileW(lnk.c_str()); return; }
     Com<IShellLinkW> sl;
     if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, sl.PutVoid()))) return;
@@ -183,7 +189,7 @@ void RegisterArp(const Installed& in) {
     HKEY k;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, kArpKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &k, nullptr) != ERROR_SUCCESS) return;
     std::wstring exe = InstalledExe(in);
-    SetStr(k, L"DisplayName", L"깃털 캡처");
+    SetStr(k, L"DisplayName", L"깃털찰칵");
     SetStr(k, L"DisplayVersion", kVersion);
     SetStr(k, L"Publisher", L"깃털x");
     SetStr(k, L"DisplayIcon", exe + L",0");
@@ -341,7 +347,7 @@ bool SetupWindow::Create(bool uninstallMode) {
     POINT cp; GetCursorPos(&cp);
     GetMonitorInfoW(MonitorFromPoint(cp, MONITOR_DEFAULTTOPRIMARY), &mi);
     int x = mi.rcWork.left + (mi.rcWork.right - mi.rcWork.left - w) / 2, y = mi.rcWork.top + (mi.rcWork.bottom - mi.rcWork.top - h) / 2;
-    if (!CreateTop(L"깃털 캡처 설치", WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_THICKFRAME, 0, nullptr, x, y, w, h))
+    if (!CreateTop(L"깃털찰칵 설치", WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_THICKFRAME, 0, nullptr, x, y, w, h))
         return false;
     MARGINS m{1, 1, 1, 1};
     DwmExtendFrameIntoClientArea(hwnd_, &m);
@@ -358,7 +364,7 @@ bool SetupWindow::Create(bool uninstallMode) {
     if (inst_.present) {
         optAuto_ = RegAutoStartOn();
         optPrtScn_ = PrtScnOn();
-        optDesk_ = GetFileAttributesW(DesktopLink().c_str()) != INVALID_FILE_ATTRIBUTES;
+        optDesk_ = HasDesktopLink();
         optAi_ = AiInstalled(inst_);
     }
     if (uninstallMode) screen_ = inst_.present ? Screen::UninstallConfirm : Screen::Removed;
@@ -439,11 +445,11 @@ void SetupWindow::OnPaint(ID2D1DeviceContext*) {
     switch (screen_) {
     case Screen::Welcome: {
         bool upgrade = inst_.present;
-        Header(L"깃털 캡처", upgrade ? L"v" + inst_.version + L" → " + ver + L" 새 버전으로 바꿈" : L"화면 캡처 · 그림 속 글자까지 찾기 · " + ver);
+        Header(L"깃털찰칵", upgrade ? L"v" + inst_.version + L" → " + ver + L" 새 버전으로 바꿈" : L"화면 캡처 · 그림 속 글자까지 찾기 · " + ver);
         float y = 122;
         Card(D2D1::RectF(pad, y, W - pad, y + 66), L"1F4CC", L"윈도 시작할 때 알림 영역에 띄우기", L"단축키가 바로 통함 · 설정에서 언제든 끌 수 있음", OptAuto, optAuto_ ? 1 : 0);
         y += 76;
-        Card(D2D1::RectF(pad, y, W - pad, y + 66), L"2328", L"PrtScn 키로 깃털 캡처", L"윈도 기본 캡처 대신 영역 캡처 · Alt+PrtScn 창 · Shift+PrtScn 전체", OptPrtScn, optPrtScn_ ? 1 : 0);
+        Card(D2D1::RectF(pad, y, W - pad, y + 66), L"2328", L"PrtScn 키로 깃털찰칵", L"윈도 기본 캡처 대신 영역 캡처 · Alt+PrtScn 창 · Shift+PrtScn 전체", OptPrtScn, optPrtScn_ ? 1 : 0);
         y += 76;
         Card(D2D1::RectF(pad, y, W - pad, y + 66), L"1F916", L"AI 편집 모듈 (선택)", L"배경 지우기·화질 개선·AI 지우개 · 약 0.5MB 더 씀", OptAi, optAi_ ? 1 : 0);
         y += 76;
@@ -456,7 +462,7 @@ void SetupWindow::OnPaint(ID2D1DeviceContext*) {
     case Screen::Maintenance:
     case Screen::Newer: {
         bool newer = screen_ == Screen::Newer;
-        Header(L"깃털 캡처", newer ? L"더 새로운 v" + inst_.version + L"이(가) 이미 설치되어 있음" : L"v" + inst_.version + L" 설치되어 있음");
+        Header(L"깃털찰칵", newer ? L"더 새로운 v" + inst_.version + L"이(가) 이미 설치되어 있음" : L"v" + inst_.version + L" 설치되어 있음");
         float y = 132;
         if (!newer) {
             Card(D2D1::RectF(pad, y, W - pad, y + 70), L"1F527", L"다시 설치", L"프로그램 파일을 새로 깔아 고침 · 설정은 그대로", Reinstall, -1);
@@ -465,7 +471,7 @@ void SetupWindow::OnPaint(ID2D1DeviceContext*) {
                  L"배경 지우기·화질 개선·AI 지우개 (선택 설치)", ToggleAi, -1);
             y += 82;
         }
-        Card(D2D1::RectF(pad, y, W - pad, y + 70), L"1F9F9", L"지우기", L"깃털 캡처를 이 PC에서 지움 (캡처한 그림은 그대로)", Remove, -1);
+        Card(D2D1::RectF(pad, y, W - pad, y + 70), L"1F9F9", L"지우기", L"깃털찰칵을 이 PC에서 지움 (캡처한 그림은 그대로)", Remove, -1);
         Button(primary, L"닫기", Finish, ui::BtnStyle::Normal);
         break;
     }
@@ -480,7 +486,7 @@ void SetupWindow::OnPaint(ID2D1DeviceContext*) {
         break;
     }
     case Screen::Done: {
-        Header(L"설치를 마쳤음", L"깃털 캡처 " + ver);
+        Header(L"설치를 마쳤음", L"깃털찰칵 " + ver);
         float y = 128;
         auto tip = [&](const wchar_t* e, const std::wstring& t, const std::wstring& d) {
             Emoji(e, D2D1::RectF(pad + 4, y + 4, pad + 32, y + 32));
@@ -493,11 +499,11 @@ void SetupWindow::OnPaint(ID2D1DeviceContext*) {
         tip(L"1F5C2", L"Ctrl+Shift+L", L"보관함 — 그림 속 글자로 찾기, 깃털파인더에서도 찾음");
         tip(L"1FAB6", L"알림 영역 아이콘", L"모든 캡처·도구·설정");
         Button(secondary, L"닫기", Finish, ui::BtnStyle::Normal);
-        Button(primary, L"깃털 캡처 시작", Launch, ui::BtnStyle::Primary);
+        Button(primary, L"깃털찰칵 시작", Launch, ui::BtnStyle::Primary);
         break;
     }
     case Screen::UninstallConfirm: {
-        Header(L"깃털 캡처를 지울까요?", L"v" + inst_.version + L" · 프로그램 파일과 바로 가기를 지움");
+        Header(L"깃털찰칵을 지울까요?", L"v" + inst_.version + L" · 프로그램 파일과 바로 가기를 지움");
         float y = 128;
         TextTop(L"PrtScn 연결과 윈도 시작 프로그램 등록도 원래대로 돌아감.\n캡처한 그림·편집 전 원본·검색 색인은 지우지 않음.", fBody_.Get(),
                 D2D1::RectF(pad, y, W - pad, y + 60), c.text2);
@@ -512,7 +518,7 @@ void SetupWindow::OnPaint(ID2D1DeviceContext*) {
         break;
     }
     case Screen::Removed: {
-        Header(inst_.present ? L"깃털 캡처를 지웠음" : L"설치되어 있지 않음", L"다시 쓰려면 설치 파일을 실행하면 됨");
+        Header(inst_.present ? L"깃털찰칵을 지웠음" : L"설치되어 있지 않음", L"다시 쓰려면 설치 파일을 실행하면 됨");
         Emoji(L"1F44B", D2D1::RectF(W / 2 - 36, 170, W / 2 + 36, 242));
         Button(primary, L"닫기", Finish, ui::BtnStyle::Primary);
         break;
@@ -579,7 +585,7 @@ void SetupWindow::StartInstall(bool reinstall) {
     std::wstring log = logPath_;
     worker_ = std::thread([this, reinstall, autoS, prt, desk, ai, log]() {
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        PostMessageW(hwnd_, WM_SETUP_STATUS, 0, (LPARAM) new std::wstring(L"실행 중인 깃털 캡처 닫는 중"));
+        PostMessageW(hwnd_, WM_SETUP_STATUS, 0, (LPARAM) new std::wstring(L"실행 중인 깃털찰칵 닫는 중"));
         QuitRunningApp();
         std::wstring msi;
         DWORD r;
@@ -665,7 +671,7 @@ void SetupWindow::StartUninstall() {
     bool wipe = removeSettings_;
     worker_ = std::thread([this, code, log, wipe]() {
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        PostMessageW(hwnd_, WM_SETUP_STATUS, 0, (LPARAM) new std::wstring(L"실행 중인 깃털 캡처 닫는 중"));
+        PostMessageW(hwnd_, WM_SETUP_STATUS, 0, (LPARAM) new std::wstring(L"실행 중인 깃털찰칵 닫는 중"));
         QuitRunningApp();
         MsiSetInternalUI(INSTALLUILEVEL_NONE, nullptr);
         MsiSetExternalUIW(MsiHandler, INSTALLLOGMODE_PROGRESS | INSTALLLOGMODE_ACTIONSTART | INSTALLLOGMODE_ERROR | INSTALLLOGMODE_FATALEXIT, &prog_);

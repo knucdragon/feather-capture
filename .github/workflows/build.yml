@@ -132,4 +132,4 @@ jobs:
         run: |
           $v = "${{ steps.ver.outputs.version }}"
           $files = @(Get-ChildItem dist -File | Where-Object { $_.Extension -in ".exe", ".msi", ".zip" } | ForEach-Object { $_.FullName })
-          gh release create "v$v" $files --title "깃털 캡처 $v" --notes "자동 빌드 · 핵심 기능 시험·자체 시험·설치/지우기 시험 통과" --prerelease
+          gh release create "v$v" $files --title "깃털찰칵 $v" --notes "자동 빌드 · 핵심 기능 시험·자체 시험·설치/지우기 시험 통과" --prerelease

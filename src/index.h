@@ -1,5 +1,5 @@
 // 깃털x 공용 그림 글자 색인 — %LOCALAPPDATA%\FeatherX\search\image-text.db (SQLite, FTS5 trigram)
-//  깃털 캡처가 쓰고 깃털파인더가 읽음. 구조는 docs/IMAGE-TEXT-INDEX.md
+//  깃털찰칵이 쓰고 깃털파인더가 읽음. 구조는 docs/IMAGE-TEXT-INDEX.md
 #pragma once
 #include "common.h"
 

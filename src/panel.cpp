@@ -27,7 +27,7 @@ bool Panel::Open(const std::wstring& emoji, const std::wstring& title, RECT avoi
     else if (avoid.top - m - h >= wa.top) { y = avoid.top - m - h; x = std::clamp((int)avoid.right - w, (int)wa.left, (int)wa.right - w); }
     else { x = wa.right - w - m; y = wa.bottom - h - m; }
     if (!hwnd_) {
-        if (!CreateTop(L"깃털 캡처", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, nullptr, x, y, w, h)) return false;
+        if (!CreateTop(L"깃털찰칵", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, nullptr, x, y, w, h)) return false;
         toast::ExcludeFromCapture(hwnd_);
         int corner = 2;
         DwmSetWindowAttribute(hwnd_, 33, &corner, sizeof(corner));

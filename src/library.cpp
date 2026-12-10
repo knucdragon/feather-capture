@@ -76,7 +76,7 @@ public:
         RECT wa = mi.rcWork;
         int w = std::min((int)((wa.right - wa.left) * 0.8), (int)(1280 * DpiScale(nullptr) * 1.0)), h = (int)((wa.bottom - wa.top) * 0.82);
         w = std::max(w, (int)((wa.right - wa.left) * 0.6));
-        if (!CreateTop(L"보관함 — 깃털 캡처", WS_OVERLAPPEDWINDOW, 0, nullptr, wa.left + (wa.right - wa.left - w) / 2, wa.top + (wa.bottom - wa.top - h) / 2, w, h))
+        if (!CreateTop(L"보관함 — 깃털찰칵", WS_OVERLAPPEDWINDOW, 0, nullptr, wa.left + (wa.right - wa.left - w) / 2, wa.top + (wa.bottom - wa.top - h) / 2, w, h))
             return false;
         EnsureGdiFonts();
         font_ = CreateFontW(-PxI(14.f), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, BodyFont());
@@ -680,7 +680,7 @@ void Lib::Act(int id) {
         bool evidence = false;
         for (auto& f : files) if (const Item* it = ItemOf(f)) evidence |= it->rec.source == kFilterSrc[FEvidence];
         std::vector<ui::AskField> fields = {{L"과제명", Cfg().evidenceProject, L"예: 2026 창업도약패키지"}, {L"항목", Cfg().evidenceItem, L"예: 회의비 증빙"}};
-        if (!ui::Ask(hwnd_, L"1F4D1", evidence ? L"증빙 묶음 PDF 만들기" : L"PDF로 묶기", L"파일 이름은 과제명_항목_날짜로 정함. 비워 두면 '깃털 캡처'", fields, L"만들기"))
+        if (!ui::Ask(hwnd_, L"1F4D1", evidence ? L"증빙 묶음 PDF 만들기" : L"PDF로 묶기", L"파일 이름은 과제명_항목_날짜로 정함. 비워 두면 '깃털찰칵'", fields, L"만들기"))
             break;
         Cfg().evidenceProject = util::Trim(fields[0].value);
         Cfg().evidenceItem = util::Trim(fields[1].value);
@@ -688,7 +688,7 @@ void Lib::Act(int id) {
         std::wstring stem;
         if (!Cfg().evidenceProject.empty()) stem += store::CleanName(Cfg().evidenceProject) + L"_";
         if (!Cfg().evidenceItem.empty()) stem += store::CleanName(Cfg().evidenceItem) + L"_";
-        if (stem.empty()) stem = L"깃털 캡처_";
+        if (stem.empty()) stem = L"깃털찰칵_";
         stem += store::FormatTime(0, L"yyyy-MM-dd");
         std::wstring dir = util::Join(Cfg().SaveFolder(), L"묶음");
         SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
@@ -724,7 +724,7 @@ void Lib::Act(int id) {
             list.push_back(std::move(it));
         }
         std::wstring out, err;
-        auto r = hwp::Send(list, L"깃털 캡처", &out, &err);
+        auto r = hwp::Send(list, L"깃털찰칵", &out, &err);
         if (r == hwp::Outcome::Inserted) toast::Notice(L"1F4C4", L"한글 문서에 그림 " + std::to_wstring(list.size()) + L"장을 넣음");
         else if (r == hwp::Outcome::SavedHwpx)
             toast::Notice(L"1F4C4", L"한글이 닫혀 있어 HWPX 파일로 만듦", 6, L"열기", [out] { ShellExecuteW(nullptr, L"open", out.c_str(), nullptr, nullptr, SW_SHOWNORMAL); });

@@ -238,7 +238,7 @@ void Settings::Load() {
 }
 
 void Settings::Save() const {
-    std::wstring t = L"; 깃털 캡처 설정\r\n";
+    std::wstring t = L"; 깃털찰칵 설정\r\n";
     auto put = [&](const wchar_t* k, const std::wstring& v) { t += k; t += L"="; t += v; t += L"\r\n"; };
     auto num = [&](const wchar_t* k, int v) { put(k, std::to_wstring(v)); };
     put(L"saveDir", saveDir);

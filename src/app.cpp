@@ -59,7 +59,7 @@ bool g_shotMode = false;
 bool g_welcome = false;                 // 처음 실행 안내 (첫 영역 고르기가 끝난 뒤)
 
 void ShowWelcome() {
-    toast::Notice(L"1FAB6", L"깃털 캡처 준비 완료 — PrtScn 또는 Ctrl+Shift+C로 캡처, 알림 영역 아이콘에 모든 기능", 8, L"설정",
+    toast::Notice(L"1FAB6", L"깃털찰칵 준비 완료 — PrtScn 또는 Ctrl+Shift+C로 캡처, 알림 영역 아이콘에 모든 기능", 8, L"설정",
                   [] { settingswnd::Show(0); });
 }
 
@@ -119,7 +119,7 @@ void TrayAdd() {
     nd.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
     nd.uCallbackMessage = WM_APP_TRAY;
     nd.hIcon = (HICON)LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
-    wcscpy_s(nd.szTip, L"깃털 캡처 — PrtScn 또는 Ctrl+Shift+C");
+    wcscpy_s(nd.szTip, L"깃털찰칵 — PrtScn 또는 Ctrl+Shift+C");
     Shell_NotifyIconW(NIM_ADD, &nd);
     nd.uVersion = NOTIFYICON_VERSION_4;
     Shell_NotifyIconW(NIM_SETVERSION, &nd);
@@ -176,7 +176,7 @@ std::vector<ui::MenuItem> TrayItems() {
     if (pin::Count()) add(TClosePins, L"1F9F9", L"고정 창 모두 닫기");
     m.push_back(ui::MenuItem::Sep());
     add(CmdSettings, L"2699", L"설정");
-    add(TQuit, L"274C", L"깃털 캡처 끝내기");
+    add(TQuit, L"274C", L"깃털찰칵 끝내기");
     return m;
 }
 
@@ -591,7 +591,7 @@ img::Image SampleImage() {
         s.color = col;
         d.shapes.push_back(s);
     };
-    text(16, 10, L"FEATHER CAPTURE 2026 — 깃털 캡처 설정", 17, 0x191F28);
+    text(16, 10, L"FEATHER CAPTURE 2026 — 깃털찰칵 설정", 17, 0x191F28);
     const wchar_t* nav[] = {L"저장", L"캡처", L"단축키", L"글자 인식", L"개인정보"};
     for (int i = 0; i < 5; ++i) text(24, 70 + i * 40.f, nav[i], 16, i == 0 ? 0x3182F6 : 0x4E5968);
     text(260, 70, L"저장 폴더", 22, 0x191F28);
@@ -638,7 +638,7 @@ int Shots(const std::wstring& dir) {
     // 저장·색인
     store::Meta meta;
     meta.app = L"selftest";
-    meta.title = L"깃털 캡처 설정";
+    meta.title = L"깃털찰칵 설정";
     meta.url = L"https://featherx.example/capture";
     meta.timeMs = idx::NowMs();
     std::wstring saved = store::SaveCapture(sample, meta);
@@ -862,7 +862,7 @@ int Main(HINSTANCE inst, const std::wstring& cmdline) {
             } else if (a == L"/unhook") settingswnd::SetAutoStart(false);
         }
         if (handled) {
-            // 떠 있는 깃털 캡처가 있으면 바뀐 설정을 다시 읽도록 알림
+            // 떠 있는 깃털찰칵이 있으면 바뀐 설정을 다시 읽도록 알림
             if (HWND other = FindWindowW(kMainClass, nullptr)) {
                 std::wstring s = L"/reload";
                 COPYDATASTRUCT cd{1, (DWORD)((s.size() + 1) * sizeof(wchar_t)), (void*)s.c_str()};

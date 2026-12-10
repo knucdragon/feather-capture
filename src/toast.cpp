@@ -59,7 +59,7 @@ public:
         int pw = (int)(W * s), ph = (int)(h * s), m = (int)(16 * s);
         int x = wa.right - pw - m, y = wa.bottom - ph - m;
         if (!hwnd_) {
-            if (!CreateTop(L"깃털 캡처 미리보기", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, nullptr, x, y, pw, ph)) return;
+            if (!CreateTop(L"깃털찰칵 미리보기", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, nullptr, x, y, pw, ph)) return;
             ExcludeFromCapture(hwnd_);
         } else {
             SetWindowPos(hwnd_, HWND_TOPMOST, x, y, pw, ph, SWP_NOACTIVATE);
@@ -100,7 +100,7 @@ protected:
     std::vector<Btn> Buttons() {
         std::vector<Btn> v;
         const struct { int a; const wchar_t* e; const wchar_t* l; } items[] = {
-            {ActEdit, L"270F", L"편집"}, {ActPin, L"1F4CC", L"고정"}, {ActOcr, L"1F50D", L"글자"}, {ActHwp, L"1F4C4", L"한글로"}, {ActFolder, L"1F4C2", L"폴더"}};
+            {ActEdit, L"1F3A8", L"편집"}, {ActPin, L"1F4CC", L"고정"}, {ActOcr, L"1F50D", L"글자"}, {ActHwp, L"1F4C4", L"한글로"}, {ActFolder, L"1F4C2", L"폴더"}};
         float y = 12 + thumbH_ + 10 + (pii ? 44 : 0), bw = (W - 24) / 5;
         for (int i = 0; i < 5; ++i) v.push_back({items[i].a, items[i].e, items[i].l, D2D1::RectF(12 + i * bw, y, 12 + (i + 1) * bw, y + 52)});
         return v;
@@ -151,10 +151,19 @@ protected:
         }
         auto lf = gfx::Format(11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         for (auto& b : Buttons()) {
-            if (hover_ == b.act) FillRound(b.r, 10, c.hover);
+            bool edit = b.act == ActEdit;   // 편집은 눈에 띄게
+            if (edit) {
+                FillRound(D2D1::RectF(b.r.left + 2, b.r.top, b.r.right - 2, b.r.bottom), 10, hover_ == b.act ? c.hoverStrong : c.accentSoft);
+                StrokeRound(D2D1::RectF(b.r.left + 2, b.r.top, b.r.right - 2, b.r.bottom), 10, c.accent, 1.5f);
+            } else if (hover_ == b.act) {
+                FillRound(b.r, 10, c.hover);
+            }
             float cx = (b.r.left + b.r.right) / 2;
-            Emoji(b.emoji, D2D1::RectF(cx - 11, b.r.top + 6, cx + 11, b.r.top + 28));
-            Text(b.label, lf.Get(), D2D1::RectF(b.r.left, b.r.top + 30, b.r.right, b.r.bottom - 2), c.text2, DWRITE_TEXT_ALIGNMENT_CENTER);
+            float e = edit ? 13.f : 11.f;
+            Emoji(b.emoji, D2D1::RectF(cx - e, b.r.top + 17 - e, cx + e, b.r.top + 17 + e));
+            auto bf = edit ? gfx::Format(12.f, DWRITE_FONT_WEIGHT_BOLD) : Com<IDWriteTextFormat>();
+            Text(b.label, edit ? bf.Get() : lf.Get(), D2D1::RectF(b.r.left, b.r.top + 30, b.r.right, b.r.bottom - 2), edit ? c.accent : c.text2,
+                 DWRITE_TEXT_ALIGNMENT_CENTER);
         }
         StrokeRound(D2D1::RectF(0.5f, 0.5f, ClientW() - 0.5f, ClientH() - 0.5f), 12, c.line, 1);
     }
@@ -286,7 +295,7 @@ public:
         int pw = (int)(w * s), ph = (int)(h * s);
         int x = (wa.left + wa.right - pw) / 2, y = wa.bottom - ph - (int)(36 * s);
         if (!hwnd_) {
-            if (!CreateTop(L"깃털 캡처 알림", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, nullptr, x, y, pw, ph)) return;
+            if (!CreateTop(L"깃털찰칵 알림", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, nullptr, x, y, pw, ph)) return;
             ExcludeFromCapture(hwnd_);
         } else {
             SetWindowPos(hwnd_, HWND_TOPMOST, x, y, pw, ph, SWP_NOACTIVATE);

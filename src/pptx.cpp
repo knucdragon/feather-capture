@@ -148,9 +148,9 @@ std::vector<uint8_t> BuildPptx(const std::wstring& title, const std::vector<Hwpx
                                    "<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" "
                                    "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\" "
                                    "xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><dc:title>" + Esc(title) +
-                                   "</dc:title><dc:creator>깃털 캡처</dc:creator></cp:coreProperties>");
+                                   "</dc:title><dc:creator>깃털찰칵</dc:creator></cp:coreProperties>");
     z.Add("docProps/app.xml", std::string(kHead) +
-                                  "<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\"><Application>깃털 캡처</Application>"
+                                  "<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\"><Application>깃털찰칵</Application>"
                                   "<Slides>" + std::to_string(n) + "</Slides></Properties>");
     // 발표 자료
     std::string pres = kHead;

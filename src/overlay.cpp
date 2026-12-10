@@ -47,7 +47,7 @@ public:
 
     bool Create() {
         const RECT& v = snap_->virt;
-        if (!CreateTop(L"깃털 캡처 — 고르기", WS_POPUP | WS_CLIPCHILDREN, WS_EX_TOPMOST | WS_EX_TOOLWINDOW, nullptr, v.left, v.top,
+        if (!CreateTop(L"깃털찰칵 — 고르기", WS_POPUP | WS_CLIPCHILDREN, WS_EX_TOPMOST | WS_EX_TOOLWINDOW, nullptr, v.left, v.top,
                        v.right - v.left, v.bottom - v.top))
             return false;
         // 둥근 모서리·그림자 없이
@@ -280,6 +280,7 @@ protected:
     // ── 도구 막대 ──
     struct Button { int id; D2D1_RECT_F r; std::wstring tip; };
     std::vector<Button> buttons_;
+    std::wstring editLabel_ = L"편집 창에서 고치기";
     D2D1_RECT_F barRect_{}, bar2Rect_{};
 
     bool WantsToolbar() const {
@@ -292,9 +293,16 @@ protected:
         POINT c{(sel_.left + sel_.right) / 2 + snap_->virt.left, (sel_.top + sel_.bottom) / 2 + snap_->virt.top};
         u_ = cap::ScaleAt(c);
         float bs = 34 * u_, gap = 2 * u_, sepW = 10 * u_, pad = 6 * u_;
-        struct Item { int id; std::wstring tip; bool sep; };
+        struct Item { int id; std::wstring tip; bool sep; float w = 0; };
         std::vector<Item> items;
         using T = annot::Tool;
+        // 맨 앞: 편집 창에서 고치기 (이름까지 보이는 큰 단추)
+        RECT monR = snap_->ToImg(MonitorRect(c));
+        editLabel_ = L"편집 창에서 고치기";
+        auto fe = gfx::Format(14 * u_, DWRITE_FONT_WEIGHT_BOLD);
+        float editW = 12 * u_ + 26 * u_ + 8 * u_ + gfx::MeasureText(fe.Get(), editLabel_) + 14 * u_;
+        items.push_back({BEdit, L"편집 창에서 고치기 (Ctrl+E) — 말풍선·돋보기·자르기 등 모든 편집 도구", false, editW});
+        items.push_back({0, L"", true});
         for (T t : {T::Rect, T::Ellipse, T::Arrow, T::Line, T::Pen, T::Marker, T::Text, T::Number, T::Mosaic, T::Blur, T::Ruler})
             items.push_back({BToolFirst + (int)t, annot::ToolName(t), false});
         items.push_back({0, L"", true});
@@ -303,14 +311,20 @@ protected:
         items.push_back({0, L"", true});
         items.push_back({BOcr, L"글자 뽑기 (Ctrl+T)", false});
         items.push_back({BPin, L"화면에 고정 (Ctrl+P)", false});
-        items.push_back({BEdit, L"편집 창에서 고치기 (Ctrl+E)", false});
         items.push_back({BHwp, L"한글 문서로 보내기 (Ctrl+H)", false});
         items.push_back({BSave, L"다른 이름으로 저장 (Ctrl+S)", false});
         items.push_back({0, L"", true});
         items.push_back({BCancel, L"그만두기 (Esc)", false});
         items.push_back({BDone, L"끝내기 — 복사·자동 저장 (Enter)", false});
         float W = pad * 2;
-        for (auto& it : items) W += it.sep ? sepW : bs + gap;
+        for (auto& it : items) W += it.sep ? sepW : (it.w > 0 ? it.w : bs) + gap;
+        // 화면이 좁으면 이름을 줄임
+        if (W > (float)(monR.right - monR.left) - 8) {
+            editLabel_ = L"편집";
+            float nw = 12 * u_ + 26 * u_ + 8 * u_ + gfx::MeasureText(fe.Get(), editLabel_) + 14 * u_;
+            W -= items[0].w - nw;
+            items[0].w = nw;
+        }
         float H = bs + pad * 2;
         // 자리: 고른 곳 아래 오른쪽 → 위 → 안쪽 아래
         RECT mon = snap_->ToImg(MonitorRect(c));
@@ -325,8 +339,9 @@ protected:
         float bx = x + pad;
         for (auto& it : items) {
             if (it.sep) { bx += sepW; continue; }
-            buttons_.push_back({it.id, D2D1::RectF(bx, y + pad, bx + bs, y + pad + bs), it.tip});
-            bx += bs + gap;
+            float bw = it.w > 0 ? it.w : bs;
+            buttons_.push_back({it.id, D2D1::RectF(bx, y + pad, bx + bw, y + pad + bs), it.tip});
+            bx += bw + gap;
         }
         // 둘째 줄: 색·굵기(또는 글자 크기)
         bar2Rect_ = {};
@@ -427,6 +442,17 @@ protected:
                 Check((b.r.left + b.r.right) / 2, (b.r.top + b.r.bottom) / 2, 14 * u_, 0xFFFFFF, 2.2f * u_);
                 continue;
             }
+            if (b.id == BEdit) {
+                // 눈에 띄게: 파란 테두리 + 큰 아이콘 + 이름
+                bool hv = hover == &b;
+                FillRound(b.r, 9 * u_, dark ? (hv ? 0x24406A : 0x1B2A44) : (hv ? 0xD6E8FF : 0xE8F3FF));
+                StrokeRound(b.r, 9 * u_, 0x3182F6, 1.6f * u_);
+                float cy = (b.r.top + b.r.bottom) / 2;
+                Emoji(L"1F3A8", D2D1::RectF(b.r.left + 12 * u_, cy - 13 * u_, b.r.left + 38 * u_, cy + 13 * u_));
+                auto fe = gfx::Format(14 * u_, DWRITE_FONT_WEIGHT_BOLD);
+                Text(editLabel_, fe.Get(), D2D1::RectF(b.r.left + 46 * u_, b.r.top, b.r.right - 6 * u_, b.r.bottom), dark ? 0x90C2FF : 0x1B64DA);
+                continue;
+            }
             if (b.id >= BColorFirst && b.id < BWidthFirst) {
                 UINT32 col = annot::kColors[b.id - BColorFirst];
                 float cx = (b.r.left + b.r.right) / 2, cy = (b.r.top + b.r.bottom) / 2, rr = (b.r.right - b.r.left) / 2;
@@ -461,7 +487,6 @@ protected:
             case BRedo: Emoji(L"21AA", ir, disabled ? 0.3f : 1.f); break;
             case BOcr: Emoji(L"1F50D", ir); break;
             case BPin: Emoji(L"1F4CC", ir); break;
-            case BEdit: Emoji(L"1F5BC", ir); break;
             case BHwp: Emoji(L"1F4C4", ir); break;
             case BSave: Emoji(L"1F4BE", ir); break;
             case BCancel: Cross((b.r.left + b.r.right) / 2, (b.r.top + b.r.bottom) / 2, 12 * u_, fg, 1.8f * u_); break;

@@ -43,7 +43,7 @@ public:
             RegisterClassW(&wc);
             reg = true;
         }
-        hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"FeatherDrawBoard", L"깃털 캡처 화면 판서", WS_POPUP, virt.left, virt.top,
+        hwnd = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"FeatherDrawBoard", L"깃털찰칵 화면 판서", WS_POPUP, virt.left, virt.top,
                                virt.right - virt.left, virt.bottom - virt.top, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
         if (!hwnd) return false;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)this);

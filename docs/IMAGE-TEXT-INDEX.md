@@ -1,10 +1,10 @@
 # 깃털x 공용 그림 글자 색인 (깃털파인더 연동용)
 
-깃털 캡처가 저장한 스크린샷의 글자 판독 결과를 깃털파인더가 읽어 그림 속 글자까지 검색하도록 정한 약속임.
+깃털찰칵이 저장한 스크린샷의 글자 판독 결과를 깃털파인더가 읽어 그림 속 글자까지 검색하도록 정한 약속임.
 
 ## 위치
 - `%LOCALAPPDATA%\FeatherX\search\image-text.db` (SQLite 3, WAL)
-- 쓰는 쪽: 깃털 캡처 / 읽는 쪽: 깃털파인더 (읽기만, `SQLITE_OPEN_READONLY` 권장)
+- 쓰는 쪽: 깃털찰칵 / 읽는 쪽: 깃털파인더 (읽기만, `SQLITE_OPEN_READONLY` 권장)
 - 다른 프로그램이 쓰는 중일 수 있으므로 `busy_timeout` 3초 이상
 
 ## 표 `images`
@@ -40,7 +40,7 @@ WHERE images_fts MATCH '"사업계획서"' ORDER BY i.captured_at DESC LIMIT 50;
 {"v":1,"lang":"ko","w":[[left,top,right,bottom,line,"낱말"], ...]}
 ```
 - 좌표는 그림 점 단위, `line`은 줄 번호(0부터)
-- 검색 결과에서 그림 위 일치한 곳에 형광펜을 그릴 때 씀 (깃털 캡처 보관함도 같은 방식)
+- 검색 결과에서 그림 위 일치한 곳에 형광펜을 그릴 때 씀 (깃털찰칵 보관함도 같은 방식)
 
 ## 그림 파일 안 기록
 - PNG: iTXt 덩어리, 열쇠말 `FeatherX:Source`·`FeatherX:OCR`

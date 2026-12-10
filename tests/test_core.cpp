@@ -1,4 +1,4 @@
-// 깃털 캡처 — 핵심 기능 자동 시험 (이어 붙이기, PNG 글자 덩어리, ZIP·PDF·HWPX, 개인정보, 색인 검색, 표, 파일 이름)
+// 깃털찰칵 — 핵심 기능 자동 시험 (이어 붙이기, PNG 글자 덩어리, ZIP·PDF·HWPX, 개인정보, 색인 검색, 표, 파일 이름)
 #include "../src/common.h"
 #include "../src/image.h"
 #include "../src/stitch.h"

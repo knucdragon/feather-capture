@@ -1,5 +1,5 @@
 #pragma code_page(65001)
-// 깃털 캡처 리소스: 아이콘, 매니페스트, 버전, 토스페이스 아이콘
+// 깃털찰칵 리소스: 아이콘, 매니페스트, 버전, 토스페이스 아이콘
 #include <windows.h>
 
 1 ICON "app.ico"
@@ -29,11 +29,11 @@ BEGIN
         BLOCK "041204b0"
         BEGIN
             VALUE "CompanyName", "깃털x"
-            VALUE "FileDescription", "깃털 캡처"
+            VALUE "FileDescription", "깃털찰칵"
             VALUE "FileVersion", FE_STR(FE_VER_MAJOR) "." FE_STR(FE_VER_MINOR) "." FE_STR(FE_VER_PATCH)
             VALUE "InternalName", "FeatherCapture"
             VALUE "OriginalFilename", "FeatherCapture.exe"
-            VALUE "ProductName", "깃털 캡처"
+            VALUE "ProductName", "깃털찰칵"
             VALUE "ProductVersion", FE_STR(FE_VER_MAJOR) "." FE_STR(FE_VER_MINOR) "." FE_STR(FE_VER_PATCH)
         END
     END

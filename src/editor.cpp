@@ -210,7 +210,7 @@ public:
         int w = std::clamp((int)(doc.base.w + (kLeftW + kListW + 80) * s), std::min((int)(1180 * s), maxW), maxW);
         int h = std::clamp((int)(doc.base.h + (kBarH + kStatusH + 80) * s), std::min((int)(720 * s), maxH), maxH);
         int x = wa.left + (wa.right - wa.left - w) / 2, y = wa.top + (wa.bottom - wa.top - h) / 2;
-        if (!CreateTop(L"깃털 캡처", WS_OVERLAPPEDWINDOW, 0, nullptr, x, y, w, h)) return false;
+        if (!CreateTop(L"깃털찰칵", WS_OVERLAPPEDWINDOW, 0, nullptr, x, y, w, h)) return false;
         InitList();
         UpdateTitle();
         Fit();
@@ -234,7 +234,7 @@ public:
 
     void UpdateTitle() {
         std::wstring t = path.empty() ? L"새 그림" : util::FileName(path);
-        SetWindowTextW(hwnd_, (t + L" — 깃털 캡처").c_str());
+        SetWindowTextW(hwnd_, (t + L" — 깃털찰칵").c_str());
     }
 
     // ── 보기 ──
@@ -934,7 +934,7 @@ public:
         toast::Notice(L"1F4CB", L"그림을 복사함");
     }
     void SaveAs() {
-        std::wstring p = util::Join(Cfg().SaveFolder(), path.empty() ? L"깃털 캡처.png" : util::FileName(path));
+        std::wstring p = util::Join(Cfg().SaveFolder(), path.empty() ? L"깃털찰칵.png" : util::FileName(path));
         if (!ui::PickSaveFile(hwnd_, L"다른 이름으로 저장", L"PNG 그림|*.png|JPG 그림|*.jpg|BMP 그림|*.bmp", p)) return;
         img::Format f = img::FormatFromName(util::Extension(p));
         if (img::Save(doc.Flatten(), p, f, Cfg().jpgQuality / 100.f)) toast::Notice(L"1F4BE", L"저장함 — " + util::FileName(p));
@@ -1106,7 +1106,7 @@ public:
         }
         if (images.size() < 2) { toast::Notice(L"26A0", L"그림을 읽지 못함"); return; }
         std::wstring dir = util::Join(Cfg().SaveFolder(), L"묶음");
-        std::wstring stem = L"깃털 캡처_" + store::FormatTime(0, L"yyyy-MM-dd_HHmmss");
+        std::wstring stem = L"깃털찰칵_" + store::FormatTime(0, L"yyyy-MM-dd_HHmmss");
         auto openFile = [](const std::wstring& p, const wchar_t* emoji, const std::wstring& msg) {
             toast::Notice(emoji, msg, 6, L"열기", [p] { ShellExecuteW(nullptr, L"open", p.c_str(), nullptr, nullptr, SW_SHOWNORMAL); });
         };
@@ -1128,7 +1128,7 @@ public:
                 x.caption = titles[i].empty() ? L"그림 " + std::to_wstring(i + 1) : titles[i];
                 list.push_back(std::move(x));
             }
-            if (docs::WritePptx(p, L"깃털 캡처", list)) openFile(p, L"1F4CA", L"PowerPoint로 묶음 — " + std::to_wstring(list.size()) + L"쪽");
+            if (docs::WritePptx(p, L"깃털찰칵", list)) openFile(p, L"1F4CA", L"PowerPoint로 묶음 — " + std::to_wstring(list.size()) + L"쪽");
             else ui::Info(hwnd_, L"PowerPoint 파일을 만들지 못함", p, true, L"26A0");
             break;
         }
@@ -1142,7 +1142,7 @@ public:
                 list.push_back(std::move(x));
             }
             std::wstring out, err;
-            auto r = hwp::Send(list, L"깃털 캡처", &out, &err);
+            auto r = hwp::Send(list, L"깃털찰칵", &out, &err);
             HwpResult(r, out, err, (int)list.size());
             break;
         }
@@ -1374,7 +1374,7 @@ public:
     }
     bool AiCheck() {
         if (ai::Available()) return true;
-        ui::Info(hwnd_, L"AI 편집 모듈이 없음", L"배경 지우기·화질 개선·AI 지우개는 선택 설치 모듈임. 깃털 캡처 설치 프로그램을 다시 실행해 'AI 편집 모듈'을 골라 설치하면 쓸 수 있음.", false, L"1F916");
+        ui::Info(hwnd_, L"AI 편집 모듈이 없음", L"배경 지우기·화질 개선·AI 지우개는 선택 설치 모듈임. 깃털찰칵 설치 프로그램을 다시 실행해 'AI 편집 모듈'을 골라 설치하면 쓸 수 있음.", false, L"1F916");
         return false;
     }
     std::vector<std::pair<D2D1_POINT_2F, float>> eraseDots_;
@@ -2912,7 +2912,7 @@ bool Shot(const img::Image& im, const std::wstring& png, int variant) {
         e->afterOcr_.clear();
         e->ocr_ = ocr::Result{};
         e->ocrRev_ = e->baseRev_;
-        if (e->text_) SetWindowTextW(e->text_, L"깃털 캡처 설정\r\n저장 폴더  사진\\깃털 캡처\r\n파일 이름  {날짜}_{시각}_{앱}");
+        if (e->text_) SetWindowTextW(e->text_, L"깃털찰칵 설정\r\n저장 폴더  사진\\깃털 캡처\r\n파일 이름  {날짜}_{시각}_{앱}");
     }
     e->status_ = L"자동 저장함 14:03:22";
     e->ia_.tool = variant == 2 ? Tool::Callout : Tool::Rect;

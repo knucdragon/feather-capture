@@ -51,7 +51,7 @@ public:
         zoom = k;
         int pw = std::max(16, (int)std::lround(w * zoom)), ph = std::max(16, (int)std::lround(h * zoom));
         int x = std::clamp((int)at.left, (int)wa.left, (int)wa.right - pw), y = std::clamp((int)at.top, (int)wa.top, (int)wa.bottom - ph);
-        if (!CreateTop(L"깃털 캡처 고정", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED, nullptr, x, y, pw, ph)) return false;
+        if (!CreateTop(L"깃털찰칵 고정", WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED, nullptr, x, y, pw, ph)) return false;
         SetLayeredWindowAttributes(hwnd_, 0, 255, LWA_ALPHA);
         int corner = 1;
         DwmSetWindowAttribute(hwnd_, 33, &corner, sizeof(corner));
@@ -73,7 +73,7 @@ public:
         SetWindowPos(hwnd_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         if (on) {
             if (opacity > 70) SetOpacity(70);
-            toast::Notice(L"1F512", L"클릭이 통과되게 잠금 — 알림 영역 깃털 캡처 메뉴에서 풀 수 있음", 4);
+            toast::Notice(L"1F512", L"클릭이 통과되게 잠금 — 알림 영역 깃털찰칵 메뉴에서 풀 수 있음", 4);
         }
         Invalidate();
     }
@@ -208,9 +208,10 @@ protected:
             m.id = id; m.emoji = e; m.text = t; m.hint = hint; m.kind = k; m.checked = chk;
             items.push_back(m);
         };
+        add(MEdit, L"1F3A8", L"편집 창에서 고치기", L"Ctrl+E");
+        items.push_back(ui::MenuItem::Sep());
         add(MCopy, L"1F4CB", L"복사", L"Ctrl+C");
         add(MSave, L"1F4BE", L"다른 이름으로 저장", L"Ctrl+S");
-        add(MEdit, L"270F", L"편집 창에서 고치기", L"Ctrl+E");
         add(MText, L"1F50D", L"글자 고르기", L"T", ui::ItemKind::Toggle, textMode);
         items.push_back(ui::MenuItem::Sep());
         items.push_back(ui::MenuItem::Head(L"투명도 (Ctrl+휠)"));
@@ -333,7 +334,7 @@ void Pin::Command(int r) {
     switch (r) {
     case MCopy: Copy(); break;
     case MSave: {
-        wchar_t file[MAX_PATH] = L"깃털 캡처.png";
+        wchar_t file[MAX_PATH] = L"깃털찰칵.png";
         OPENFILENAMEW of{sizeof(of)};
         of.hwndOwner = hwnd_;
         of.lpstrFilter = L"PNG 그림\0*.png\0JPG 그림\0*.jpg\0BMP 그림\0*.bmp\0";
