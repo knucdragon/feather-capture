@@ -223,6 +223,12 @@ void Settings::Load() {
     decorShadow = Bo(L"decorShadow", decorShadow);
     decorBalance = Bo(L"decorBalance", decorBalance);
     hwpCaption = Bo(L"hwpCaption", hwpCaption);
+    hwpWidthMm = std::clamp(I(L"hwpWidthMm", hwpWidthMm), 0, 400);
+    wmText = S(L"wmText", wmText);
+    wmDate = Bo(L"wmDate", wmDate);
+    wmPos = std::clamp(I(L"wmPos", wmPos), 0, 2);
+    wmAuto = Bo(L"wmAuto", wmAuto);
+    styleFavs = S(L"styleFavs", styleFavs);
     watchSensitivity = std::clamp(I(L"watchSensitivity", watchSensitivity), 0, 2);
     evidenceProject = S(L"evidenceProject", L"");
     evidenceItem = S(L"evidenceItem", L"");
@@ -281,6 +287,12 @@ void Settings::Save() const {
     num(L"decorShadow", decorShadow);
     num(L"decorBalance", decorBalance);
     num(L"hwpCaption", hwpCaption);
+    num(L"hwpWidthMm", hwpWidthMm);
+    put(L"wmText", wmText);
+    num(L"wmDate", wmDate);
+    num(L"wmPos", wmPos);
+    num(L"wmAuto", wmAuto);
+    put(L"styleFavs", styleFavs);
     num(L"watchSensitivity", watchSensitivity);
     put(L"evidenceProject", evidenceProject);
     put(L"evidenceItem", evidenceItem);

@@ -89,6 +89,14 @@ struct Settings {
 
     // 한글로 보내기
     bool hwpCaption = true;             // '그림 N. 제목' 캡션
+    int hwpWidthMm = 0;                 // 그림 너비 mm (0 = 쪽 너비에 맞춤, 넘치면 160mm로 줄임)
+    // 워터마크
+    std::wstring wmText = L"㈜영남대학교기술지주";
+    bool wmDate = true;                 // 날짜도 함께
+    int wmPos = 0;                      // 0 오른쪽 아래 1 왼쪽 아래 2 가운데
+    bool wmAuto = false;                // 캡처할 때마다 자동으로 넣기
+    // 편집 창 스타일 즐겨찾기 — "도구,색(16진),굵기×100,글자 크기×100,채우기;…"
+    std::wstring styleFavs = L"2,F04452,400,2600,0;4,F04452,700,2600,0;7,FFC800,400,2600,0;16,3182F6,400,1800,0";
     // 변화 감지
     int watchSensitivity = 1;           // 0 둔하게 1 보통 2 예민하게
     // 증빙

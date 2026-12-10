@@ -335,9 +335,25 @@ void Finish(img::Image image, annot::Doc doc, RECT screen, store::Meta meta, ov:
     }
     if (g_pinNext && action == ov::Action::Done) action = ov::Action::Pin;
     g_pinNext = false;
+    // 찍은 화면 구역 (같은 자리 다시 찍기용) — 화면을 그대로 찍은 그림만
+    if (!meta.HasRegion() && image.w == screen.right - screen.left && image.h == screen.bottom - screen.top) meta.region = screen;
+    // 워터마크 자동 넣기 (편집 창에서 고르거나 지울 수 있게 도형으로)
+    if (Cfg().wmAuto && !evidence) {
+        std::wstring wm = editor::WatermarkText(meta.timeMs);
+        if (!wm.empty()) {
+            if (doc.base.empty() || doc.base.w != image.w || doc.base.h != image.h) { doc = annot::Doc{}; doc.base = image; }
+            doc.shapes.push_back(annot::MakeWatermark(doc.base, wm, Cfg().wmPos));
+            img::Image flat = doc.Flatten();
+            // 자유형: 모양 밖은 그대로 투명
+            for (size_t i = 0; i < flat.px.size() && i < doc.base.px.size(); ++i) if (img::A(doc.base.px[i]) == 0) flat.px[i] = 0x00FFFFFF;
+            image = std::move(flat);
+        }
+    }
     bool fallback = false;
     std::wstring path = store::SaveCapture(image, meta, &fallback);
     if (path.empty()) { ui::Info(nullptr, L"저장하지 못함", L"저장 폴더와 임시 폴더 모두에 쓸 수 없음", true, L"26A0"); return; }
+    // 그린 것은 다시 열어도 고칠 수 있게 따로 보관
+    if (!doc.shapes.empty() && doc.base.w == image.w && doc.base.h == image.h) annot::SaveLayers(path, doc, image);
     if (fallback) toast::Notice(L"26A0", L"저장 폴더에 쓸 수 없어 임시 폴더에 저장함 — 설정에서 폴더를 확인", 6, L"설정", [] { settingswnd::Show(0); });
     if (Cfg().copyToClipboard) img::ToClipboard(g_main, image);
     if (Cfg().piiDetect && Cfg().piiWarn && Cfg().ocrEnabled) g_piiWatch.insert(util::Lower(path));
@@ -721,8 +737,9 @@ int Shots(const std::wstring& dir) {
     RECT virt{0, 0, sample.w, sample.h};
     auto snap = cap::FromImage(sample, virt);
     shot(L"선택", ov::Shot(snap, util::Join(dir, L"01-선택 화면.png")));
-    shot(L"편집", editor::Shot(sample, util::Join(dir, L"02-편집 창.png"), false));
-    shot(L"편집 글자 칸", editor::Shot(sample, util::Join(dir, L"03-편집 창 글자 뽑기.png"), true));
+    shot(L"편집", editor::Shot(sample, util::Join(dir, L"02-편집 창.png"), 0));
+    shot(L"편집 새 도구", editor::Shot(sample, util::Join(dir, L"02b-편집 창 새 도구.png"), 2));
+    shot(L"편집 글자 칸", editor::Shot(sample, util::Join(dir, L"03-편집 창 글자 뽑기.png"), 1));
     shot(L"미리보기", toast::ShotPreview(sample, util::Join(dir, L"04-미리보기.png")));
     shot(L"알림", toast::ShotNotice(util::Join(dir, L"05-알림.png")));
     shot(L"핀", pin::Shot(img::Crop(sample, RECT{240, 150, 700, 300}), util::Join(dir, L"06-화면 고정.png")));

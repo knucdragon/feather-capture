@@ -251,6 +251,14 @@ public:
             rows.push_back(r);
             rows.push_back(Head(L"한글로 보내기"));
             rows.push_back(Tog(L"'그림 N. 제목' 캡션 넣기", L"열린 한글 문서의 그림 번호를 이어서 매김", c.hwpCaption));
+            rows.push_back(ChoiceVals(L"그림 너비", L"표 칸 너비에 맞추려면 그 너비를 고르기 (편집 창 '한글' 단추에서도 고를 수 있음)",
+                                      {L"쪽 너비에 맞춤", L"160mm", L"150mm", L"120mm", L"100mm", L"80mm", L"60mm"}, {0, 160, 150, 120, 100, 80, 60}, c.hwpWidthMm));
+            rows.push_back(Head(L"워터마크"));
+            rows.push_back(TextRow(L"넣을 글", L"회사·팀 이름 등 (편집 창 '더 보기 → 워터마크 넣기')", [] { return Cfg().wmText; },
+                                   [](const std::wstring& v) { Cfg().wmText = util::Trim(v); }));
+            rows.push_back(Tog(L"날짜 함께 넣기", L"찍은 날짜 (예: 2026.12.10)", c.wmDate));
+            rows.push_back(ChoiceRef(L"자리", L"넣은 뒤에도 끌어서 옮길 수 있음", {L"오른쪽 아래", L"왼쪽 아래", L"가운데"}, c.wmPos));
+            rows.push_back(Tog(L"캡처할 때마다 자동으로 넣기", L"넣은 워터마크는 편집 창에서 고르거나 지울 수 있음", c.wmAuto));
             rows.push_back(Head(L"AI 편집 모듈"));
             rows.push_back(Info(ai::Available() ? L"설치되어 있음" : L"설치되어 있지 않음",
                                 L"배경 지우기·화질 개선·AI 지우개 (선택 설치). 설치 프로그램을 다시 실행해 고를 수 있음"));

@@ -33,6 +33,7 @@ struct HwpxItem {
     img::Image image;
     std::wstring caption;   // 그림 아래 (예: "그림 1. 로그인 화면")
     std::wstring note;      // 그 아래 설명 (없어도 됨)
+    double widthMm = 0;     // 그림 너비 mm (0 = 쪽 본문 너비 150mm를 넘지 않게 원래 크기)
 };
 std::vector<uint8_t> BuildHwpx(const std::wstring& title, const std::vector<HwpxItem>& items);
 bool WriteHwpx(const std::wstring& path, const std::wstring& title, const std::vector<HwpxItem>& items);

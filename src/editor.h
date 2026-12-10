@@ -27,7 +27,11 @@ void SetCaptureHandler(std::function<void(int)> fn);
 int Count();
 void CloseAll();   // 저장할 것은 저장하고 닫음
 
-bool Shot(const img::Image& im, const std::wstring& png, bool withPanel);
+// 워터마크 글 (설정의 글 + 날짜)
+std::wstring WatermarkText(int64_t timeMs);
+
+// 화면 확인용 (variant 0 기본 · 1 글자 칸 · 2 새 도구·여러 장 묶기)
+bool Shot(const img::Image& im, const std::wstring& png, int variant);
 bool SelfCheck(const std::wstring& a, const std::wstring& b, std::wstring& why);   // 자체 시험 (캡처 목록)
 
 } // namespace editor

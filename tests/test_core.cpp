@@ -19,6 +19,7 @@
 #include "../src/qr.h"
 #include <cstdio>
 #include <cstring>
+#include <cmath>
 
 static int g_fail = 0, g_pass = 0;
 #define CHECK(cond, what)                                                         \
@@ -482,6 +483,115 @@ static void TestHwpPptx() {
     CHECK(xs.find("&amp; &lt;확인&gt;") != std::string::npos && xs.find("r:embed=\"rId2\"") != std::string::npos, "글 상자·그림 연결");
 }
 
+static void TestNewTools() {
+    printf("■ 말풍선·돋보기·스포트라이트·워터마크·편집 기록\n");
+    using annot::Tool;
+    // 돋보기: 배율·렌즈 자리
+    annot::Doc d;
+    d.base = img::Image(300, 200, 0xFFFFFFFF);
+    img::Fill(d.base, RECT{25, 25, 45, 45}, 0xFFF04452);
+    annot::Shape m;
+    m.kind = Tool::Magnify; m.color = 0x3182F6; m.width = 4;
+    m.pts = {{20, 20}, {50, 50}};
+    annot::PlaceLens(m, 300, 200);
+    float R = annot::MagnifyRadius(m);
+    D2D1_RECT_F q = annot::MagnifySource(m);
+    CHECK(m.pts.size() == 3 && m.zoom >= 2.f, "돋보기 배율");
+    CHECK(m.pts[2].x - R >= 0 && m.pts[2].x + R <= 300 && m.pts[2].y - R >= 0 && m.pts[2].y + R <= 200, "렌즈가 그림 안");
+    CHECK(m.pts[2].x - R >= q.right, "렌즈는 원래 구역 옆");
+    d.shapes.push_back(m);
+    img::Image flat = d.Flatten();
+    uint32_t lc = flat.at((int)m.pts[2].x, (int)m.pts[2].y);
+    CHECK(img::R(lc) > 200 && img::G(lc) < 120, "렌즈 가운데에 원래 구역이 크게 보임");
+    CHECK((flat.at(290, 190) & 0xFFFFFF) == 0xFFFFFF, "렌즈 밖은 그대로");
+    // 스포트라이트
+    annot::Doc sd;
+    sd.base = img::Image(100, 100, 0xFFFFFFFF);
+    annot::Shape sp;
+    sp.kind = Tool::Spotlight;
+    sp.pts = {{20, 20}, {60, 60}};
+    sd.shapes.push_back(sp);
+    img::Image sf = sd.Flatten();
+    CHECK((sf.at(40, 40) & 0xFFFFFF) == 0xFFFFFF && img::R(sf.at(90, 90)) < 160, "스포트라이트: 고른 곳만 밝게");
+    // 말풍선
+    annot::Shape c;
+    c.kind = Tool::Callout; c.fontSize = 20; c.text = L"안녕\n둘째 줄";
+    c.pts = {{10, 190}, {60, 20}};
+    D2D1_RECT_F cb = annot::CalloutBox(c), cbd = c.Bounds();
+    CHECK(cb.left == 60 && cb.top == 20 && cb.right - cb.left > 40 && cb.bottom - cb.top > 40, "말풍선 상자는 글에 맞춤");
+    CHECK(cbd.left <= 10 && cbd.bottom >= 190, "말풍선 범위에 꼬리 끝 포함");
+    annot::Doc cd;
+    cd.base = img::Image(300, 220, 0xFF000000);
+    cd.shapes.push_back(c);
+    img::Image cf = cd.Flatten();
+    CHECK((cf.at((int)cb.right - 4, (int)(cb.top + cb.bottom) / 2) & 0xFFFFFF) == 0xFFFFFF, "말풍선 안은 흰 바탕");
+    // 워터마크: 어두운 그림엔 흰 글자, 오른쪽 아래 안쪽
+    annot::Shape wm = annot::MakeWatermark(img::Image(400, 300, 0xFF101010), L"㈜영남대학교기술지주 · 2026.12.10", 0);
+    D2D1_RECT_F wb = wm.Bounds();
+    CHECK(wm.color == 0xFFFFFF && wb.right <= 401 && wb.bottom <= 301 && wb.left > 150 && wb.top > 200, "워터마크 자리·글자색");
+    // 편집 기록 글로 바꾸기·되살리기
+    annot::Doc sdoc;
+    sdoc.base = img::Image(50, 40, 0xFFFFFFFF);
+    annot::Shape t;
+    t.kind = Tool::Text; t.text = L"줄\t바꿈\n\\끝"; t.color = 0x15C47E; t.fontSize = 30.5f; t.pts = {{3.25f, 7.5f}};
+    sdoc.shapes = {m, t, c, sp, wm};
+    sdoc.shapes[3].fill = true;
+    sdoc.nextNumber = 4;
+    std::string ser = annot::Serialize(sdoc, "열쇠");
+    annot::Doc back;
+    std::string key;
+    bool ok = annot::Deserialize(ser, back, key) && key == "열쇠" && back.shapes.size() == 5 && back.nextNumber == 4;
+    ok = ok && back.shapes[1].text == t.text && back.shapes[1].kind == Tool::Text && std::fabs(back.shapes[1].pts[0].x - 3.25f) < 0.01f &&
+         std::fabs(back.shapes[1].fontSize - 30.5f) < 0.01f && back.shapes[1].color == 0x15C47E;
+    ok = ok && back.shapes[0].pts.size() == 3 && std::fabs(back.shapes[0].zoom - m.zoom) < 0.01f && back.shapes[3].fill && back.shapes[4].kind == Tool::Watermark;
+    CHECK(ok, "도형 기록 글로 바꾸고 되살리기");
+    CHECK(!annot::Deserialize("FXL1\ns 99 0 0 0 0 0 0 1 0 0\t\n", back, key) && !annot::Deserialize("엉뚱한 글", back, key), "잘못된 기록은 읽지 않음");
+    // 파일과 따로 보관한 바탕 그림·도형 기록
+    wchar_t tmpDir[MAX_PATH];
+    GetTempPathW(MAX_PATH, tmpDir);
+    std::wstring file = util::Join(tmpDir, L"fc_layers_test.png");
+    annot::Doc ld;
+    ld.base = MakePage(120, 80, 11);
+    annot::Shape box;
+    box.kind = Tool::Rect; box.pts = {{10, 10}, {60, 50}};
+    ld.shapes.push_back(box);
+    img::Image lflat = ld.Flatten();
+    CHECK(img::Save(lflat, file, img::Format::Png) && annot::SaveLayers(file, ld, lflat) && store::HasLayers(file), "편집 기록 보관");
+    annot::Doc lo;
+    CHECK(img::Load(file, lo.base) && annot::LoadLayers(file, lo) && lo.shapes.size() == 1 && Same(lo.base, ld.base), "다시 열면 바탕 그림·도형 되살림");
+    // 파일을 밖에서 고치면 기록은 쓰지 않음
+    img::Save(MakePage(120, 80, 12), file, img::Format::Png);
+    annot::Doc lo2;
+    CHECK(img::Load(file, lo2.base) && !annot::LoadLayers(file, lo2) && lo2.shapes.empty(), "밖에서 고친 파일은 기록을 쓰지 않음");
+    annot::Doc empty;
+    empty.base = ld.base;
+    annot::SaveLayers(file, empty, ld.base);
+    CHECK(!store::HasLayers(file), "도형이 없으면 기록을 지움");
+    DeleteFileW(file.c_str());
+    // 찍은 구역 기록 (같은 자리 다시 찍기)
+    store::Meta sm;
+    sm.app = L"chrome"; sm.title = L"주간 보고"; sm.timeMs = 1765000000000LL; sm.region = {-1920, 10, -900, 700};
+    std::vector<uint8_t> png;
+    img::Encode(img::Image(4, 4, 0xFFFFFFFF), img::Format::Png, png);
+    img::SetText(png, "FeatherX:Source", store::SourceJson(sm));
+    std::wstring sfile = util::Join(tmpDir, L"fc_region_test.png");
+    img::WriteFileAtomic(sfile, png);
+    store::Meta rm;
+    CHECK(store::ReadSource(sfile, rm) && rm.HasRegion() && rm.region.left == -1920 && rm.region.bottom == 700 && rm.title == L"주간 보고", "찍은 구역 기록·읽기");
+    DeleteFileW(sfile.c_str());
+    // 한글: 정한 너비에 꼭 맞춤
+    CHECK(std::fabs(1500.0 / hwp::DpmForExact(1500, 150) * 1000.0 - 150.0) < 0.2, "한글 그림 너비 150mm");
+    CHECK(hwp::DpmForExact(400, 0) == hwp::DpmForWidth(400), "너비 0은 쪽 너비 맞춤");
+    docs::HwpxItem hx;
+    hx.image = MakePage(300, 100, 4);
+    hx.widthMm = 75;
+    auto hz = docs::BuildHwpx(L"너비", {hx});
+    std::vector<uint8_t> sec;
+    docs::ZipRead(hz, "Contents/section0.xml", sec);
+    std::string ss(sec.begin(), sec.end());
+    CHECK(ss.find("curSz width=\"21260\"") != std::string::npos, "HWPX 그림 너비 75mm");
+}
+
 static void TestJsonClip() {
     printf("■ 번역 응답·클립보드 형식\n");
     CHECK(tr::JsonString(L"가\"\\\n") == "\"가\\\"\\\\\\n\"", "JSON 문자열 만들기");
@@ -511,6 +621,7 @@ int wmain() {
     TestTools();
     TestAiModule();
     TestHwpPptx();
+    TestNewTools();
     TestJsonClip();
 #if defined(_MSC_VER)
     TestOcrEngine();

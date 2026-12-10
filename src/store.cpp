@@ -8,6 +8,7 @@ namespace store {
 
 static const char* kSourceKey = "FeatherX:Source";
 static const char* kOcrKey = "FeatherX:OCR";
+static const char* kLayersKey = "FeatherX:Layers";
 
 static SYSTEMTIME LocalFromMs(int64_t ms) {
     int64_t t = ms * 10000 + 116444736000000000LL;
@@ -103,8 +104,12 @@ static std::string JsonEsc(const std::wstring& s) {
 }
 
 std::string SourceJson(const Meta& m) {
+    std::string region;
+    if (m.HasRegion())
+        region = ",\"region\":\"" + std::to_string(m.region.left) + "," + std::to_string(m.region.top) + "," + std::to_string(m.region.right) + "," +
+                 std::to_string(m.region.bottom) + "\"";
     return "{\"v\":1,\"source\":" + JsonEsc(m.source) + ",\"app\":" + JsonEsc(m.app) + ",\"title\":" + JsonEsc(m.title) +
-           ",\"url\":" + JsonEsc(m.url) + ",\"time\":" + std::to_string(m.timeMs) + "}";
+           ",\"url\":" + JsonEsc(m.url) + ",\"time\":" + std::to_string(m.timeMs) + region + "}";
 }
 
 static std::wstring JsonField(const std::string& j, const char* key) {
@@ -132,6 +137,9 @@ bool ReadSource(const std::wstring& path, Meta& m) {
     m.title = JsonField(j, "title");
     m.url = JsonField(j, "url");
     m.timeMs = _wtoi64(JsonField(j, "time").c_str());
+    std::wstring rg = JsonField(j, "region");
+    long l = 0, t = 0, r = 0, b = 0;
+    if (!rg.empty() && swscanf_s(rg.c_str(), L"%ld,%ld,%ld,%ld", &l, &t, &r, &b) == 4) m.region = {l, t, r, b};
     return true;
 }
 
@@ -235,11 +243,45 @@ bool SaveEdited(const std::wstring& path, const img::Image& im) {
     return true;
 }
 
+// ── 고칠 수 있는 편집 기록 ──
+static std::wstring LayersPath(const std::wstring& path) {
+    std::wstring d = util::Join(Settings::DataDir(), L"layers");
+    std::wstring low = util::Lower(path);
+    std::wstring key = util::FromUtf8(img::Sha256Hex(low.data(), low.size() * sizeof(wchar_t)).substr(0, 20));
+    return util::Join(d, key + L".png");
+}
+
+bool SaveLayerFile(const std::wstring& path, const img::Image& base, const std::string& data) {
+    if (path.empty() || base.empty()) return false;
+    std::wstring lp = LayersPath(path);
+    if (!EnsureDir(util::Parent(lp))) return false;
+    std::vector<uint8_t> png;
+    if (!img::Encode(base, img::Format::Png, png) || !img::PngSetText(png, kLayersKey, data)) return false;
+    return img::WriteFileAtomic(lp, png);
+}
+
+bool LoadLayerFile(const std::wstring& path, img::Image& base, std::string& data) {
+    std::wstring lp = LayersPath(path);
+    if (GetFileAttributesW(lp.c_str()) == INVALID_FILE_ATTRIBUTES) return false;
+    std::vector<uint8_t> png;
+    if (!img::ReadFileBytes(lp, png, 512u * 1024 * 1024) || !img::PngGetText(png, kLayersKey, data)) return false;
+    return img::Load(lp, base);
+}
+
+void DropLayers(const std::wstring& path) {
+    if (!path.empty()) DeleteFileW(LayersPath(path).c_str());
+}
+
+bool HasLayers(const std::wstring& path) {
+    return !path.empty() && GetFileAttributesW(LayersPath(path).c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
 bool RestoreOriginal(const std::wstring& path) {
     std::wstring orig = OriginalOf(path);
     if (orig.empty()) return false;
     std::vector<uint8_t> data;
     if (!img::ReadFileBytes(orig, data) || !img::WriteFileAtomic(path, data)) return false;
+    DropLayers(path);
     int64_t size = 0, mt = 0;
     FileStamp(path, size, mt);
     idx::SetFileInfo(path, size, mt, img::Sha256Hex(data.data(), data.size()));
@@ -284,6 +326,7 @@ int MoveCaptures(const std::wstring& fromDir, const std::wstring& toDir) {
         if (GetFileAttributesW(dst.c_str()) != INVALID_FILE_ATTRIBUTES) dst = util::Join(dstDir, util::UniqueName(dstDir, util::FileName(dst), false));
         if (MoveFileExW(r.path.c_str(), dst.c_str(), MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH)) {
             idx::Rename(r.path, dst);
+            if (HasLayers(r.path)) MoveFileExW(LayersPath(r.path).c_str(), LayersPath(dst).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED);
             ++moved;
         }
     }

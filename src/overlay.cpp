@@ -27,7 +27,15 @@ public:
         doc_.base = snap_->img;   // 그림은 공유하지 않고 한 장 복사 (편집용)
         ia_.doc = &doc_;
         ia_.changed = [this] { Invalidate(); };
-        ia_.askText = [this](D2D1_POINT_2F p, float fs, UINT32 c, std::function<void(const std::wstring&)> cb) { AskText(p, fs, c, std::move(cb)); };
+        ia_.askText = [this](D2D1_POINT_2F p, float fs, UINT32 c, const std::wstring& init, std::function<void(const std::wstring&)> cb) {
+            AskText(p, fs, c, std::move(cb));
+            if (edit_ && !init.empty()) {
+                std::wstring crlf;
+                for (wchar_t ch : init) { if (ch == L'\n') crlf += L"\r\n"; else crlf += ch; }
+                SetWindowTextW(edit_, crlf.c_str());
+                SendMessageW(edit_, EM_SETSEL, 0, -1);
+            }
+        };
         ia_.color = annot::kColors[0];
         ia_.width = kWidths[1];
         ia_.fontSize = kFonts[1];

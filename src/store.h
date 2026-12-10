@@ -10,6 +10,8 @@ struct Meta {
     std::wstring url;      // 브라우저 주소 (알 때만)
     int64_t timeMs = 0;    // 찍은 시각 (유닉스 밀리초)
     std::wstring source = L"feather-capture";
+    RECT region{0, 0, 0, 0}; // 찍은 화면 구역 (가상 화면 좌표, '다시 찍기'용 — 모르면 비어 있음)
+    bool HasRegion() const { return region.right - region.left > 1 && region.bottom - region.top > 1; }
 };
 
 // 파일 이름 규칙: {날짜} {시각} {앱} {제목} {번호} — 쓸 수 없는 글자는 바꿈
@@ -32,6 +34,12 @@ bool ReadSource(const std::wstring& path, Meta& m);
 // 판독 결과를 PNG 안에 기록 (파일이 그 사이 바뀌지 않았을 때만)
 bool EmbedOcr(const std::wstring& path, const std::string& json);
 bool ReadEmbeddedOcr(const std::wstring& path, std::string& json);
+
+// 다시 열어도 고칠 수 있게: 바탕 그림(PNG) + 도형 기록을 %LOCALAPPDATA%\FeatherCapture\layers에 따로 보관
+bool SaveLayerFile(const std::wstring& path, const img::Image& base, const std::string& data);
+bool LoadLayerFile(const std::wstring& path, img::Image& base, std::string& data);
+void DropLayers(const std::wstring& path);
+bool HasLayers(const std::wstring& path);
 
 // 파일 크기·고친 시각(유닉스 밀리초)
 bool FileStamp(const std::wstring& path, int64_t& size, int64_t& mtimeMs);

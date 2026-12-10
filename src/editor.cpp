@@ -14,6 +14,11 @@
 #include "translate.h"
 #include "aitools.h"
 #include "index.h"
+#include "capture.h"
+#include "settingswnd.h"
+#include "docs.h"
+#include "pptx.h"
+#include <dwmapi.h>
 #include <thread>
 #include <deque>
 #include <mutex>
@@ -29,7 +34,7 @@ using annot::Tool;
 using namespace gfx;
 
 // 화면 배치: 위 막대(새 캡처·내보내기) · 왼쪽 편집 도구 · 가운데 그림 · 오른쪽 캡처 목록 · 아래 상태 줄
-const float kBarH = 56, kLeftW = 196, kListW = 244, kStatusH = 30, kPanelW = 300;
+const float kBarH = 56, kLeftW = 196, kListW = 244, kStatusH = 30, kPanelW = 300, kBulkH = 84;
 const float kWidths[3] = {2.5f, 4.f, 7.f};
 const float kFonts[3] = {18.f, 26.f, 38.f};
 
@@ -44,15 +49,104 @@ enum Id : int {
     IPanelClose = 380, ICopyAll, ICopyFlat, ICopyTable, IPii, IQr, ITranslate,
     // 더 보기 메뉴
     MRewrite = 500, MSimplify, MPii, MTranslate, MQr, MTable, MRotL, MRotR, MFlip, MHalf, MDouble,
-    MAiBg, MAiUp, MAiErase, MEvidence, MRestore, MFolder, MSaveAs, MAiInfo,
+    MAiBg, MAiUp, MAiErase, MEvidence, MRestore, MFolder, MSaveAs, MAiInfo, MWatermark, MWmSettings, MRecapture,
     // 꾸미기 메뉴
     DBg = 600, DPadS = 620, DPadM, DPadL, DRad0 = 630, DRadS, DRadM, DRadL, DShadow = 640, DBalance, DApply,
     // 새 캡처 (위 막대)
     ICapRegion = 700, ICapWindow, ICapFull, ICapScroll, ICapMore, IListLibrary,
     MCapElement = 720, MCapFreeform, MCapMulti, MCapFixed, MCapMonitor, MCapLast, MCapDelay,
     // 캡처 목록 오른쪽 단추 메뉴
-    LCopy = 740, LPin, LHwp, LFolder, LLibrary, LRemove,
+    LCopy = 740, LPin, LHwp, LFolder, LLibrary, LRemove, LRecapture, LPick,
+    // 여러 장 묶기 (목록에서 Ctrl·Shift로 고른 그림)
+    BPdf = 760, BHwp, BPpt, BMergeV, BMergeH, BMerge, BClear,
+    // 한글로 보내기 너비 (+ hwp::kWidthChoices 번호)
+    HWidth0 = 780,
+    // 목록 아래 묶기 막대
+    IBulkPdf = 790, IBulkHwp, IBulkPpt, IBulkMerge, IBulkClear,
+    // 스타일 즐겨찾기
+    IFavFirst = 800, IFavAdd = 820, FRemove = 830,
 };
+
+const wchar_t* const kColorNames[8] = {L"빨강", L"주황", L"노랑", L"초록", L"파랑", L"보라", L"검정", L"흰색"};
+
+// 스타일 즐겨찾기: 도구 + 색 + 굵기(글자 크기) + 채우기
+struct Fav {
+    Tool tool = Tool::Rect;
+    UINT32 color = 0xF04452;
+    float width = 4.f, font = 26.f;
+    bool fill = false;
+};
+std::vector<std::wstring> SplitBy(const std::wstring& s, wchar_t d) {
+    std::vector<std::wstring> out;
+    size_t i = 0;
+    while (i <= s.size()) {
+        size_t e = s.find(d, i);
+        if (e == std::wstring::npos) e = s.size();
+        if (e > i) out.push_back(s.substr(i, e - i));
+        i = e + 1;
+    }
+    return out;
+}
+std::vector<Fav> LoadFavs() {
+    std::vector<Fav> out;
+    for (auto& part : SplitBy(Cfg().styleFavs, L';')) {
+        auto f = SplitBy(part, L',');
+        if (f.size() < 5) continue;
+        Fav v;
+        int t = _wtoi(f[0].c_str());
+        if (t <= (int)Tool::Select || t >= annot::kToolCount || t == (int)Tool::Eraser || t == (int)Tool::Crop || t == (int)Tool::Watermark) continue;
+        v.tool = (Tool)t;
+        v.color = (UINT32)wcstoul(f[1].c_str(), nullptr, 16) & 0xFFFFFF;
+        v.width = std::clamp(_wtoi(f[2].c_str()) / 100.f, 1.f, 40.f);
+        v.font = std::clamp(_wtoi(f[3].c_str()) / 100.f, 8.f, 120.f);
+        v.fill = _wtoi(f[4].c_str()) != 0;
+        out.push_back(v);
+        if (out.size() >= 7) break;
+    }
+    return out;
+}
+void SaveFavs(const std::vector<Fav>& v) {
+    std::wstring s;
+    for (auto& f : v) {
+        wchar_t b[96];
+        swprintf(b, 96, L"%d,%06X,%d,%d,%d", (int)f.tool, (unsigned)f.color, (int)std::lround(f.width * 100), (int)std::lround(f.font * 100), f.fill ? 1 : 0);
+        if (!s.empty()) s += L";";
+        s += b;
+    }
+    Cfg().styleFavs = s;
+    Cfg().Save();
+}
+bool TextKind(Tool k) { return k == Tool::Text || k == Tool::Number || k == Tool::Callout || k == Tool::Watermark; }
+// 그린 그림을 파일에 저장하고, 도형은 다시 고칠 수 있게 따로 보관
+bool SaveDocTo(const std::wstring& path, const annot::Doc& d) {
+    if (path.empty()) return false;
+    img::Image flat = d.Flatten();
+    if (!store::SaveEdited(path, flat)) return false;
+    annot::SaveLayers(path, d, flat);
+    return true;
+}
+// 다시 찍기: 같은 앱·제목·크기의 창이 옮겨 갔으면 그 자리
+bool FindSameWindow(const store::Meta& m, const RECT& old, RECT& out) {
+    if (m.app.empty() || m.title.empty()) return false;
+    struct Ctx { const store::Meta* m; LONG w, h; RECT found; bool ok; DWORD self; } c{&m, old.right - old.left, old.bottom - old.top, {}, false, GetCurrentProcessId()};
+    EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+        auto* c = (Ctx*)lp;
+        if (!IsWindowVisible(h) || IsIconic(h)) return TRUE;
+        DWORD pid = 0;
+        GetWindowThreadProcessId(h, &pid);
+        if (pid == c->self) return TRUE;
+        RECT r;
+        if (FAILED(DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof(r)))) GetWindowRect(h, &r);
+        if (r.right - r.left != c->w || r.bottom - r.top != c->h) return TRUE;
+        store::Meta wm = cap::MetaOf(h);
+        if (util::Lower(wm.app) != util::Lower(c->m->app) || wm.title != c->m->title) return TRUE;
+        c->found = r;
+        c->ok = true;
+        return FALSE;
+    }, (LPARAM)&c);
+    if (c.ok) out = c.found;
+    return c.ok;
+}
 
 // 편집 창에서 '새 캡처'를 누르면 부름 (app이 정함)
 std::function<void(int)> g_capture;
@@ -98,7 +192,9 @@ public:
         ia_.width = kWidths[1];
         ia_.fontSize = kFonts[1];
         ia_.changed = [this] { OnDocChanged(); };
-        ia_.askText = [this](D2D1_POINT_2F p, float fs, UINT32 c, std::function<void(const std::wstring&)> cb) { AskText(p, fs, c, std::move(cb)); };
+        ia_.askText = [this](D2D1_POINT_2F p, float fs, UINT32 c, const std::wstring& init, std::function<void(const std::wstring&)> cb) {
+            AskText(p, fs, c, std::move(cb), init);
+        };
     }
 
     bool Create() {
@@ -220,8 +316,13 @@ public:
         } else {
             ok = store::SaveEdited(path, im);
         }
+        // 도형은 다시 열어도 고칠 수 있게 따로 보관 (없으면 지움)
+        if (ok) annot::SaveLayers(path, doc, im);
         dirty_ = !ok;
-        if (ok) SetCurThumb(im);
+        if (ok) {
+            SetCurThumb(im);
+            if (cur_ >= 0 && cur_ < (int)items_.size()) items_[cur_]->layered = !doc.shapes.empty();
+        }
         status_ = ok ? L"자동 저장함 " + store::FormatTime(0, L"HH:mm:ss") : L"저장하지 못함 — 다시 시도함";
         if (!ok) SetTimer(hwnd_, 1, 3000, nullptr);
         Invalidate();
@@ -313,6 +414,8 @@ public:
         img::Image thumb;
         Com<ID2D1Bitmap> bmp;
         bool asked = false;
+        bool layered = false;              // 고칠 수 있는 도형 기록이 있음
+        bool picked = false;               // 여러 장 묶기로 고름
     };
     std::vector<std::unique_ptr<Item>> items_;
     int cur_ = -1;
@@ -347,7 +450,7 @@ public:
         if (listHover_ >= 0) ++listHover_;
         while ((int)items_.size() > kListMax && (int)items_.size() - 1 != cur_) {
             auto& last = items_.back();
-            if (last->doc && last->dirty && !last->path.empty()) store::SaveEdited(last->path, last->doc->Flatten());
+            if (last->doc && last->dirty && !last->path.empty()) SaveDocTo(last->path, *last->doc);
             items_.pop_back();
         }
         return 0;
@@ -365,6 +468,7 @@ public:
             it->meta.source = r.source;
             it->w = r.w;
             it->h = r.h;
+            it->layered = store::HasLayers(r.path);
             items_.push_back(std::move(it));
         }
         cur_ = path.empty() ? -1 : FindItem(path);
@@ -415,6 +519,7 @@ public:
         it.dirty = dirty_;
         it.w = doc.base.w;
         it.h = doc.base.h;
+        it.layered = !doc.shapes.empty();
         if (it.dirty || doc.CanUndo() || doc.CanRedo() || !doc.shapes.empty()) it.doc = std::make_unique<annot::Doc>(std::move(doc));
         else it.doc.reset();
         doc = annot::Doc{};
@@ -476,6 +581,8 @@ public:
                 Invalidate();
                 return;
             }
+            // 예전에 그린 도형을 다시 고칠 수 있게 되살림
+            it.layered = annot::LoadLayers(it.path, d);
         }
         Stash();
         if (kept) d = std::move(*kept);
@@ -546,10 +653,42 @@ public:
         }
     }
     // 목록 칸 배치 (스크롤 반영). 작은 그림 높이는 그림 비율대로
+    int PickCount() const {
+        int n = 0;
+        for (auto& it : items_) if (it->picked) ++n;
+        return n;
+    }
+    void ClearPicks() {
+        for (auto& it : items_) it->picked = false;
+        pickAnchor_ = -1;
+        Invalidate();
+    }
+    // 목록 칸 아래 끝 (묶기 막대가 있으면 그 위)
+    float ListBottom() const { return ListRect().bottom - (PickCount() >= 2 ? kBulkH : 0); }
+    int pickAnchor_ = -1;
+    // 목록 누르기: Ctrl은 하나씩 더하기·빼기, Shift는 사이를 모두 — 그냥 누르면 그 그림을 편집
+    void ListClick(int i, bool ctrl, bool shift) {
+        if (i < 0 || i >= (int)items_.size()) return;
+        if (!ctrl && !shift) {
+            if (PickCount()) ClearPicks();
+            Select(i);
+            return;
+        }
+        // 고르기를 처음 시작하면 지금 편집 중인 그림도 함께
+        if (!PickCount() && cur_ >= 0 && cur_ < (int)items_.size() && cur_ != i) items_[cur_]->picked = true;
+        if (shift) {
+            int a = pickAnchor_ >= 0 && pickAnchor_ < (int)items_.size() ? pickAnchor_ : (cur_ >= 0 ? cur_ : i);
+            for (int k = std::min(a, i); k <= std::max(a, i); ++k) items_[k]->picked = true;
+        } else {
+            items_[i]->picked = !items_[i]->picked;
+            pickAnchor_ = i;
+        }
+        Invalidate();
+    }
     void LayoutList() {
         cells_.clear();
         D2D1_RECT_F lr = ListRect();
-        float top = lr.top + 52, bottom = lr.bottom;
+        float top = lr.top + 52, bottom = ListBottom();
         float x = lr.left + 12, w = kListW - 24, y = top - listScroll_;
         for (int i = 0; i < (int)items_.size(); ++i) {
             const Item& it = *items_[i];
@@ -567,7 +706,7 @@ public:
     }
     int ListAt(float x, float y) const {
         D2D1_RECT_F lr = ListRect();
-        if (x < lr.left || x >= lr.right || y < lr.top + 52 || y >= lr.bottom) return -1;
+        if (x < lr.left || x >= lr.right || y < lr.top + 52 || y >= ListBottom()) return -1;
         for (auto& c : cells_)
             if (x >= c.card.left && x < c.card.right && y >= c.card.top && y < c.card.bottom) return c.index;
         return -1;
@@ -584,7 +723,7 @@ public:
             float th = it.w > 0 && it.h > 0 ? std::clamp((w - 16) * it.h / it.w, 44.f, 150.f) : 96.f;
             float ch = 8 + th + 6 + 36;
             if (k == i) {
-                float view = lr.bottom - lr.top - 52;
+                float view = ListBottom() - lr.top - 52;
                 if (y < listScroll_) listScroll_ = y;
                 else if (y + ch > listScroll_ + view) listScroll_ = y + ch - view;
                 break;
@@ -603,9 +742,22 @@ public:
             x.id = mid; x.emoji = e; x.text = t; x.disabled = dis;
             m.push_back(x);
         };
+        int picks = PickCount();
+        if (it.picked && picks >= 2) {
+            m.push_back(ui::MenuItem::Head(std::to_wstring(picks) + L"장 묶기"));
+            add(BPdf, L"1F4D1", L"PDF로 묶기");
+            add(BHwp, L"1F4C4", L"한글 문서로 보내기");
+            add(BPpt, L"1F4CA", L"PowerPoint로 묶기");
+            add(BMergeV, L"2195", L"세로로 이어 붙이기");
+            add(BMergeH, L"2194", L"가로로 이어 붙이기");
+            add(BClear, L"2716", L"고르기 그만");
+            m.push_back(ui::MenuItem::Sep());
+        }
         add(LCopy, L"1F4CB", L"복사");
         add(LPin, L"1F4CC", L"화면에 고정");
         add(LHwp, L"1F4C4", L"한글 문서로 보내기");
+        add(LRecapture, L"1F501", L"같은 자리 다시 찍기 (도형 그대로)");
+        add(LPick, L"2705", it.picked ? L"묶기에서 빼기" : L"묶기로 고르기 (Ctrl+누르기)");
         m.push_back(ui::MenuItem::Sep());
         add(LFolder, L"1F4C2", L"폴더에서 보기", !saved);
         add(LLibrary, L"1F5C2", L"보관함 열기");
@@ -615,6 +767,8 @@ public:
         Item* target = &it;
         int r = ui::PopupMenu(hwnd_, p, m);
         if (!r) return;
+        if (r >= BPdf && r <= BMergeH) { Bulk(r); return; }
+        if (r == BClear) { ClearPicks(); return; }
         // 메뉴가 떠 있는 동안 새 캡처가 들어와 자리가 바뀌었을 수 있음
         i = -1;
         for (int k = 0; k < (int)items_.size(); ++k) if (items_[k].get() == target) i = k;
@@ -633,14 +787,21 @@ public:
         case LHwp: {
             img::Image im = flat();
             if (im.empty()) break;
+            POINT at;
+            GetCursorPos(&at);
+            if (AskHwpWidth(at) < 0) break;
             std::wstring out, err;
             auto res = hwp::Send({{im, it.meta.title, L""}}, it.meta.title, &out, &err);
-            if (res == hwp::Outcome::Inserted) toast::Notice(L"1F4C4", L"한글 문서에 그림을 넣음");
-            else if (res == hwp::Outcome::SavedHwpx)
-                toast::Notice(L"1F4C4", L"한글이 닫혀 있어 HWPX 파일로 만듦", 6, L"열기", [out] { ShellExecuteW(nullptr, L"open", out.c_str(), nullptr, nullptr, SW_SHOWNORMAL); });
-            else ui::Info(hwnd_, L"한글로 보내지 못함", err, true, L"26A0");
+            HwpResult(res, out, err, 1);
             break;
         }
+        case LRecapture: Recapture(i); break;
+        case LPick:
+            if (!PickCount() && cur_ >= 0 && cur_ < (int)items_.size() && cur_ != i) items_[cur_]->picked = true;
+            it.picked = !it.picked;
+            pickAnchor_ = i;
+            Invalidate();
+            break;
         case LFolder: {
             PIDLIST_ABSOLUTE pid = ILCreateFromPathW(it.path.c_str());
             if (pid) { SHOpenFolderAndSelectItems(pid, 0, nullptr, 0); ILFree(pid); }
@@ -649,7 +810,7 @@ public:
         case LLibrary: if (g_capture) g_capture(CmdLibrary); break;
         case LRemove:
             if (i != cur_) {
-                if (it.doc && it.dirty && !it.path.empty()) store::SaveEdited(it.path, it.doc->Flatten());
+                if (it.doc && it.dirty && !it.path.empty()) SaveDocTo(it.path, *it.doc);
                 items_.erase(items_.begin() + i);
                 if (cur_ > i) --cur_;
                 listHover_ = -1;
@@ -661,7 +822,7 @@ public:
     // 닫기 전에: 저장하지 못하고 맡겨 둔 그림을 다시 저장해 봄
     void SaveStashed() {
         for (auto& it : items_)
-            if (it->doc && it->dirty && !it->path.empty() && store::SaveEdited(it->path, it->doc->Flatten())) it->dirty = false;
+            if (it->doc && it->dirty && !it->path.empty() && SaveDocTo(it->path, *it->doc)) it->dirty = false;
     }
 
     void DrawList(ID2D1DeviceContext* dc) {
@@ -681,7 +842,7 @@ public:
             Text(L"보관함", fb.Get(), b.r, c.text, DWRITE_TEXT_ALIGNMENT_CENTER);
         }
         LayoutList();
-        D2D1_RECT_F clip = D2D1::RectF(lr.left + 1, lr.top + 52, lr.right, lr.bottom);
+        D2D1_RECT_F clip = D2D1::RectF(lr.left + 1, lr.top + 52, lr.right, ListBottom());
         dc->PushAxisAlignedClip(clip, D2D1_ANTIALIAS_MODE_ALIASED);
         if (items_.empty()) {
             auto fw = WrapFormat(12.5f);
@@ -693,7 +854,7 @@ public:
         for (auto& cell : cells_) {
             Item& it = *items_[cell.index];
             bool sel = cell.index == cur_, hov = cell.index == listHover_;
-            if (sel) FillRound(cell.card, 10, c.accentSoft);
+            if (sel || it.picked) FillRound(cell.card, 10, c.accentSoft);
             else if (hov) FillRound(cell.card, 10, c.hover);
             // 작은 그림 (비율 그대로 가운데)
             FillRound(cell.thumb, 6, IsDark() ? 0x1E1E24 : 0xF2F4F6);
@@ -712,7 +873,14 @@ public:
             } else if (it.path.empty()) {
                 Text(L"새 그림", f2.Get(), cell.thumb, c.text3, DWRITE_TEXT_ALIGNMENT_CENTER);
             }
-            StrokeRound(cell.thumb, 6, sel ? c.accent : c.line, sel ? 2.f : 1.f);
+            StrokeRound(cell.thumb, 6, sel || it.picked ? c.accent : c.line, sel || it.picked ? 2.f : 1.f);
+            if (it.picked) {
+                // 묶기로 고른 표시 (왼쪽 위 체크)
+                D2D1_POINT_2F cc{cell.thumb.left + 13, cell.thumb.top + 13};
+                dc->FillEllipse(D2D1::Ellipse(cc, 9, 9), Brush(c.accent, 1));
+                dc->DrawLine({cc.x - 4.2f, cc.y + 0.2f}, {cc.x - 1.2f, cc.y + 3.2f}, Brush(0xFFFFFF, 1), 1.8f);
+                dc->DrawLine({cc.x - 1.2f, cc.y + 3.2f}, {cc.x + 4.4f, cc.y - 3.2f}, Brush(0xFFFFFF, 1), 1.8f);
+            }
             // 찍은 때 · 앱 · 창 제목
             float ty = cell.thumb.bottom + 4;
             std::wstring when = it.meta.timeMs ? store::FormatTime(it.meta.timeMs, L"MM-dd HH:mm") : L"";
@@ -722,17 +890,41 @@ public:
             Text(when.empty() ? who : when, f1.Get(), D2D1::RectF(cell.card.left + 10, ty, cell.card.right - 22, ty + 17), sel ? c.accent : c.text);
             if (!when.empty()) Text(who, f2.Get(), D2D1::RectF(cell.card.left + 10, ty + 17, cell.card.right - 10, ty + 33), c.text2);
             bool unsaved = (sel && dirty_) || it.dirty;
-            bool layers = sel ? (!doc.shapes.empty()) : (it.doc && !it.doc->shapes.empty());
+            bool layers = sel ? (!doc.shapes.empty()) : it.doc ? !it.doc->shapes.empty() : it.layered;
             if (unsaved) dc->FillEllipse(D2D1::Ellipse({cell.card.right - 14, ty + 8.5f}, 3.5f, 3.5f), Brush(0xF04452, 1));
             else if (layers) dc->FillEllipse(D2D1::Ellipse({cell.card.right - 14, ty + 8.5f}, 3.5f, 3.5f), Brush(c.accent, 0.9f));
         }
         dc->PopAxisAlignedClip();
         // 스크롤 막대
-        float view = lr.bottom - lr.top - 52;
+        float view = ListBottom() - lr.top - 52;
         if (listContentH_ > view + 1) {
             float h = std::max(30.f, view * view / listContentH_);
             float y = lr.top + 52 + (view - h) * (listScroll_ / (listContentH_ - view));
             FillRound(D2D1::RectF(lr.right - 6, y, lr.right - 3, y + h), 1.5f, c.text3, 0.5f);
+        }
+        // 여러 장 골랐을 때: 묶기 막대
+        int picks = PickCount();
+        if (picks >= 2) {
+            D2D1_RECT_F bar = D2D1::RectF(lr.left + 1, lr.bottom - kBulkH, lr.right, lr.bottom);
+            Fill(bar, c.bgSub);
+            LineH(bar.left, bar.right, bar.top + 0.5f, c.line);
+            auto fb = Format(13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+            Text(std::to_wstring(picks) + L"장 고름 (찍은 차례로)", fb.Get(), D2D1::RectF(bar.left + 14, bar.top + 8, bar.right - 44, bar.top + 34), c.text);
+            auto f = Format(12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+            for (auto& b : btns_) {
+                bool h = hover_ == b.id;
+                if (b.id == IBulkClear) {
+                    if (h) FillRound(b.r, 7, c.hover);
+                    float cx = (b.r.left + b.r.right) / 2, cy = (b.r.top + b.r.bottom) / 2;
+                    dc->DrawLine({cx - 4.5f, cy - 4.5f}, {cx + 4.5f, cy + 4.5f}, Brush(c.text2, 1), 1.5f);
+                    dc->DrawLine({cx - 4.5f, cy + 4.5f}, {cx + 4.5f, cy - 4.5f}, Brush(c.text2, 1), 1.5f);
+                    continue;
+                }
+                const wchar_t* label = b.id == IBulkPdf ? L"PDF" : b.id == IBulkHwp ? L"한글" : b.id == IBulkPpt ? L"PPT" : b.id == IBulkMerge ? L"잇기" : nullptr;
+                if (!label) continue;
+                FillRound(b.r, 8, h ? c.accentHover : c.accent);
+                Text(label, f.Get(), b.r, c.onAccent, DWRITE_TEXT_ALIGNMENT_CENTER);
+            }
         }
     }
 
@@ -751,14 +943,227 @@ public:
     void Pin() {
         pin::Open(doc.Flatten(), RECT{});
     }
+    // ── 한글로 보내기 (그림 너비를 표 칸에 맞춤) ──
+    static std::wstring WidthName(int mm) { return mm <= 0 ? std::wstring(L"쪽 너비에 맞춤") : std::to_wstring(mm) + L"mm"; }
+    void HwpResult(hwp::Outcome r, const std::wstring& out, const std::wstring& err, int n) {
+        std::wstring w = Cfg().hwpWidthMm > 0 ? L" (너비 " + WidthName(Cfg().hwpWidthMm) + L")" : L"";
+        if (r == hwp::Outcome::Inserted) toast::Notice(L"1F4C4", (n > 1 ? L"한글 문서에 그림 " + std::to_wstring(n) + L"장을 넣음" : L"한글 문서에 그림을 넣음") + w);
+        else if (r == hwp::Outcome::SavedHwpx)
+            toast::Notice(L"1F4C4", L"한글이 닫혀 있어 HWPX 파일로 만듦" + w, 6, L"열기", [out] { ShellExecuteW(nullptr, L"open", out.c_str(), nullptr, nullptr, SW_SHOWNORMAL); });
+        else ui::Info(hwnd_, L"한글로 보내지 못함", err, true, L"26A0");
+    }
     void SendHwp() {
         SaveNow();
         std::wstring out, err;
         auto r = hwp::Send({{doc.Flatten(), meta.title, L""}}, meta.title, &out, &err);
-        if (r == hwp::Outcome::Inserted) toast::Notice(L"1F4C4", L"한글 문서에 그림을 넣음");
-        else if (r == hwp::Outcome::SavedHwpx)
-            toast::Notice(L"1F4C4", L"한글이 닫혀 있어 HWPX 파일로 만듦", 6, L"열기", [out] { ShellExecuteW(nullptr, L"open", out.c_str(), nullptr, nullptr, SW_SHOWNORMAL); });
-        else ui::Info(hwnd_, L"한글로 보내지 못함", err, true, L"26A0");
+        HwpResult(r, out, err, 1);
+    }
+    // 너비를 고르면 기억해 두고 바로 보냄 (Ctrl+H는 기억한 너비로)
+    int AskHwpWidth(POINT at, bool above = false) {
+        std::vector<ui::MenuItem> m;
+        m.push_back(ui::MenuItem::Head(L"그림 너비 — 표 칸 너비에 맞추기"));
+        for (int i = 0; i < 7; ++i) {
+            ui::MenuItem x;
+            x.id = HWidth0 + i;
+            x.kind = ui::ItemKind::Radio;
+            x.checked = Cfg().hwpWidthMm == hwp::kWidthChoices[i];
+            x.text = WidthName(hwp::kWidthChoices[i]);
+            if (i == 0) x.hint = L"넘치면 160mm";
+            if (hwp::kWidthChoices[i] == 150) x.hint = L"A4 본문 가득";
+            m.push_back(x);
+        }
+        int r = ui::PopupMenu(hwnd_, at, m, above);
+        if (r < HWidth0 || r >= HWidth0 + 7) return -1;
+        Cfg().hwpWidthMm = hwp::kWidthChoices[r - HWidth0];
+        Cfg().Save();
+        return Cfg().hwpWidthMm;
+    }
+    void HwpMenu() {
+        if (AskHwpWidth(BtnScreenPoint(IHwp)) < 0) return;
+        SendHwp();
+    }
+
+    // ── 같은 자리 다시 찍기 (주간 보고 화면 등) — 그려 둔 도형도 그대로 옮김 ──
+    struct Recap {
+        store::Meta meta;
+        std::vector<annot::Shape> shapes;
+        int nextNumber = 1, w = 0, h = 0;
+    } recap_;
+    void Recapture(int i) {
+        if (i < 0 || i >= (int)items_.size() || capturing_) return;
+        Item& it = *items_[i];
+        store::Meta m = i == cur_ ? meta : it.meta;
+        if (!m.HasRegion() && !it.path.empty()) {
+            store::Meta fm;
+            if (store::ReadSource(it.path, fm)) m.region = fm.region;
+        }
+        if (!m.HasRegion()) {
+            ui::Info(hwnd_, L"다시 찍을 수 없음", L"찍은 자리 정보가 없는 그림임\n화면을 그대로 찍은 그림(0.1.9 이후)부터 같은 자리를 다시 찍을 수 있음", false, L"2139");
+            return;
+        }
+        if (i == cur_) EndText(true);
+        // 옮길 도형
+        recap_ = Recap{};
+        recap_.meta = m;
+        if (i == cur_) {
+            recap_.shapes = doc.shapes; recap_.nextNumber = doc.nextNumber; recap_.w = doc.base.w; recap_.h = doc.base.h;
+        } else if (it.doc) {
+            recap_.shapes = it.doc->shapes; recap_.nextNumber = it.doc->nextNumber; recap_.w = it.doc->base.w; recap_.h = it.doc->base.h;
+        } else if (!it.path.empty()) {
+            annot::Doc d;
+            if (img::Load(it.path, d.base)) {
+                annot::LoadLayers(it.path, d);
+                recap_.shapes = d.shapes; recap_.nextNumber = d.nextNumber; recap_.w = d.base.w; recap_.h = d.base.h;
+            }
+        }
+        SaveNow();
+        capturing_ = true;
+        ShowWindow(hwnd_, SW_MINIMIZE);
+        SetTimer(hwnd_, 6, 380, nullptr);   // 창이 내려간 뒤 찍음
+    }
+    void DoRecapture() {
+        KillTimer(hwnd_, 6);
+        RECT r = recap_.meta.region, w;
+        // 같은 창이 옮겨 갔으면 그 자리 (크기가 같을 때만 — 창 일부를 찍은 경우는 그대로)
+        if (FindSameWindow(recap_.meta, r, w)) r = w;
+        img::Image im = img::GrabScreen(r, Cfg().includeCursor);
+        if (im.empty()) { RestoreWindow(); toast::Notice(L"26A0", L"화면을 찍지 못함"); return; }
+        annot::Doc d;
+        d.base = std::move(im);
+        bool carried = false;
+        if (!recap_.shapes.empty() && recap_.w == d.base.w && recap_.h == d.base.h) {
+            d.shapes = recap_.shapes;
+            d.nextNumber = recap_.nextNumber;
+            carried = true;
+        }
+        store::Meta nm = recap_.meta;
+        nm.timeMs = idx::NowMs();
+        nm.region = r;
+        img::Image flat = d.Flatten();
+        bool fb = false;
+        std::wstring p = store::SaveCapture(flat, nm, &fb);
+        if (p.empty()) { RestoreWindow(); ui::Info(hwnd_, L"저장하지 못함", L"저장 폴더와 임시 폴더 모두에 쓸 수 없음", true, L"26A0"); return; }
+        if (carried) annot::SaveLayers(p, d, flat);
+        if (Cfg().copyToClipboard) img::ToClipboard(hwnd_, flat);
+        Args a;
+        a.doc = std::move(d);
+        a.path = p;
+        a.meta = nm;
+        Show(std::move(a));
+        toast::Notice(L"1F501", carried ? L"같은 자리를 다시 찍음 — 그려 둔 도형도 옮김" : L"같은 자리를 다시 찍음");
+    }
+
+    // ── 워터마크 ──
+    void InsertWatermark() {
+        std::wstring t = WatermarkText(meta.timeMs);
+        if (t.empty()) {
+            ui::Info(hwnd_, L"워터마크 글이 비어 있음", L"설정 → 일반 → 워터마크에서 넣을 글을 정하기", false, L"2139");
+            settingswnd::Show(7);
+            return;
+        }
+        EndText(true);
+        if (mode_ != Mode::Draw) SetMode(Mode::Draw);
+        doc.Push();
+        doc.shapes.push_back(annot::MakeWatermark(doc.base, t, Cfg().wmPos));
+        ia_.tool = Tool::Select;
+        ia_.selected = (int)doc.shapes.size() - 1;
+        OnDocChanged();
+    }
+
+    // ── 여러 장 묶기 ──
+    // 지금 모습 (편집 중이면 편집한 그대로)
+    img::Image FlatOf(const Item& it) {
+        if (&it == (cur_ >= 0 && cur_ < (int)items_.size() ? items_[cur_].get() : nullptr)) return doc.Flatten();
+        if (it.doc) return it.doc->Flatten();
+        img::Image im;
+        if (!it.path.empty()) img::Load(it.path, im);
+        return im;
+    }
+    // 고른 그림 (찍은 차례 = 목록 아래부터)
+    std::vector<Item*> Picked() {
+        std::vector<Item*> v;
+        for (int i = (int)items_.size() - 1; i >= 0; --i) if (items_[i]->picked) v.push_back(items_[i].get());
+        return v;
+    }
+    void Bulk(int act) {
+        if (act == BMerge) {
+            std::vector<ui::MenuItem> m;
+            ui::MenuItem v; v.id = BMergeV; v.emoji = L"2195"; v.text = L"세로로 이어 붙이기"; m.push_back(v);
+            ui::MenuItem h; h.id = BMergeH; h.emoji = L"2194"; h.text = L"가로로 이어 붙이기"; m.push_back(h);
+            act = ui::PopupMenu(hwnd_, BtnScreenPoint(IBulkMerge, true), m, true);
+            if (!act) return;
+        }
+        auto picked = Picked();
+        if (picked.size() < 2) { toast::Notice(L"2139", L"Ctrl이나 Shift를 누른 채 목록을 눌러 두 장 이상 고르기", 5); return; }
+        SaveNow();
+        std::vector<img::Image> images;
+        std::vector<std::wstring> titles;
+        for (Item* it : picked) {
+            img::Image im = FlatOf(*it);
+            if (im.empty()) continue;
+            images.push_back(std::move(im));
+            titles.push_back(it->meta.title);
+        }
+        if (images.size() < 2) { toast::Notice(L"26A0", L"그림을 읽지 못함"); return; }
+        std::wstring dir = util::Join(Cfg().SaveFolder(), L"묶음");
+        std::wstring stem = L"깃털 캡처_" + store::FormatTime(0, L"yyyy-MM-dd_HHmmss");
+        auto openFile = [](const std::wstring& p, const wchar_t* emoji, const std::wstring& msg) {
+            toast::Notice(emoji, msg, 6, L"열기", [p] { ShellExecuteW(nullptr, L"open", p.c_str(), nullptr, nullptr, SW_SHOWNORMAL); });
+        };
+        switch (act) {
+        case BPdf: {
+            SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
+            std::wstring p = util::Join(dir, util::UniqueName(dir, stem + L".pdf", false));
+            if (docs::WritePdf(p, images)) openFile(p, L"1F4D1", L"PDF로 묶음 — " + std::to_wstring(images.size()) + L"쪽");
+            else ui::Info(hwnd_, L"PDF를 만들지 못함", p, true, L"26A0");
+            break;
+        }
+        case BPpt: {
+            SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
+            std::wstring p = util::Join(dir, util::UniqueName(dir, stem + L".pptx", false));
+            std::vector<docs::HwpxItem> list;
+            for (size_t i = 0; i < images.size(); ++i) {
+                docs::HwpxItem x;
+                x.image = std::move(images[i]);
+                x.caption = titles[i].empty() ? L"그림 " + std::to_wstring(i + 1) : titles[i];
+                list.push_back(std::move(x));
+            }
+            if (docs::WritePptx(p, L"깃털 캡처", list)) openFile(p, L"1F4CA", L"PowerPoint로 묶음 — " + std::to_wstring(list.size()) + L"쪽");
+            else ui::Info(hwnd_, L"PowerPoint 파일을 만들지 못함", p, true, L"26A0");
+            break;
+        }
+        case BHwp: {
+            if (AskHwpWidth(BtnScreenPoint(IBulkHwp, true), true) < 0) return;
+            std::vector<hwp::Item> list;
+            for (size_t i = 0; i < images.size(); ++i) {
+                hwp::Item x;
+                x.image = std::move(images[i]);
+                x.caption = titles[i];
+                list.push_back(std::move(x));
+            }
+            std::wstring out, err;
+            auto r = hwp::Send(list, L"깃털 캡처", &out, &err);
+            HwpResult(r, out, err, (int)list.size());
+            break;
+        }
+        case BMergeV: case BMergeH: {
+            img::Image merged = fx::Merge(images, act == BMergeV, 12, 0xFFFFFFFF);
+            store::Meta m;
+            m.timeMs = idx::NowMs();
+            m.app = L"이어 붙이기";
+            std::wstring p = store::SaveCapture(merged, m);
+            if (p.empty()) { ui::Info(hwnd_, L"저장하지 못함", L"저장 폴더에 쓸 수 없음", true, L"26A0"); break; }
+            ClearPicks();
+            Args a;
+            a.doc.base = std::move(merged);
+            a.path = p;
+            a.meta = m;
+            Show(std::move(a));
+            toast::Notice(act == BMergeV ? L"2195" : L"2194", L"이어 붙여 새 그림으로 저장함");
+            return;
+        }
+        default: return;
+        }
     }
     void ShowInFolder() {
         if (path.empty()) return;
@@ -1065,6 +1470,9 @@ public:
         add(MHalf, L"1F50E", L"크기 절반으로");
         add(MDouble, L"1F50D", L"크기 2배로");
         add(MEvidence, L"1F9FE", L"증빙 띠 넣기 (시각·주소·SHA-256)");
+        add(MWatermark, L"1F3F7", L"워터마크 넣기");
+        add(MWmSettings, L"2699", L"워터마크 글·자리 정하기");
+        add(MRecapture, L"1F501", L"같은 자리 다시 찍기 (도형 그대로)");
         items.push_back(ui::MenuItem::Head(hasAi ? L"AI 편집" : L"AI 편집 (선택 설치 모듈 필요)"));
         add(MAiBg, L"1F916", L"배경 지우기", L"", !hasAi);
         add(MAiUp, L"1F916", L"화질 개선 (2배)", L"", !hasAi);
@@ -1088,6 +1496,9 @@ public:
         case MHalf: Resize(0.5f); break;
         case MDouble: Resize(2.f); break;
         case MEvidence: Evidence(); break;
+        case MWatermark: InsertWatermark(); break;
+        case MWmSettings: settingswnd::Show(7); break;
+        case MRecapture: Recapture(cur_); break;
         case MAiBg: AiBackground(); break;
         case MAiUp: AiUpscale(); break;
         case MAiErase: if (AiCheck()) SetMode(Mode::AiErase); break;
@@ -1157,7 +1568,7 @@ public:
         if (m == WM_KILLFOCUS) { LRESULT r = DefSubclassProc(h, m, w, l); PostMessageW(self->hwnd_, WM_APP + 50, 0, 0); return r; }
         return DefSubclassProc(h, m, w, l);
     }
-    void AskText(D2D1_POINT_2F ip, float fs, UINT32, std::function<void(const std::wstring&)> cb) {
+    void AskText(D2D1_POINT_2F ip, float fs, UINT32, std::function<void(const std::wstring&)> cb, const std::wstring& init = L"") {
         EndText(true);
         EnsureGdiFonts();
         float px = fs * zoom_;
@@ -1167,6 +1578,12 @@ public:
         edit_ = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL | ES_MULTILINE | ES_WANTRETURN, PxI(v.x) - 3,
                                 PxI(v.y) - 3, w, h, hwnd_, nullptr, GetModuleHandleW(nullptr), nullptr);
         SendMessageW(edit_, WM_SETFONT, (WPARAM)editFont_, TRUE);
+        if (!init.empty()) {
+            std::wstring crlf;
+            for (wchar_t ch : init) { if (ch == L'\n') crlf += L"\r\n"; else crlf += ch; }
+            SetWindowTextW(edit_, crlf.c_str());
+            SendMessageW(edit_, EM_SETSEL, 0, -1);
+        }
         SetWindowSubclass(edit_, EditProc, 1, (DWORD_PTR)this);
         editDone_ = std::move(cb);
         SetFocus(edit_);
@@ -1194,10 +1611,10 @@ public:
     struct Btn { int id; D2D1_RECT_F r; std::wstring tip; bool disabled = false; std::wstring label; };
     std::vector<Btn> btns_;
     int hover_ = 0, press_ = 0;
-    POINT BtnScreenPoint(int bid) {
+    POINT BtnScreenPoint(int bid, bool top = false) {
         for (auto& b : btns_)
             if (b.id == bid) {
-                POINT p{PxI(b.r.left), PxI(b.r.bottom + 4)};
+                POINT p{PxI(b.r.left), PxI(top ? b.r.top - 4 : b.r.bottom + 4)};
                 ClientToScreen(hwnd_, &p);
                 return p;
             }
@@ -1237,7 +1654,7 @@ public:
         float rx = W - 12;
         const float copyW = 72;
         std::vector<std::pair<int, std::wstring>> right = {{ICopy, L"복사 (Ctrl+C)"}, {ISaveAs, L"다른 이름으로 저장 (Ctrl+S)"},
-                                                           {IHwp, L"한글 문서로 보내기 (Ctrl+H)"}, {IPin, L"화면에 고정 (Ctrl+P)"},
+                                                           {IHwp, L"한글 문서로 보내기 — 그림 너비 고르기 (Ctrl+H는 지난 너비로 바로)"}, {IPin, L"화면에 고정 (Ctrl+P)"},
                                                            {IMore, L"더 보기"}, {IDecor, L"꾸미기"}, {IPanel, L"글자 뽑기 (Ctrl+T)"}};
         for (auto& r : right) {
             float w = r.first == ICopy ? copyW : bs;
@@ -1251,24 +1668,32 @@ public:
         float avail = H - kStatusH - kBarH;
         float rowH = avail < 600 ? 28.f : 32.f, gap = avail < 600 ? 3.f : 4.f;
         float ly = kBarH + 34;
-        float colW = (lw - 6) / 2;
         using T = Tool;
         const std::tuple<T, const wchar_t*, const wchar_t*> tools[] = {
-            {T::Select, L"고르기", L"고르기·옮기기 (V)"}, {T::Crop, L"자르기", L"자르기 (C)"},
+            {T::Select, L"고르기", L"고르기·옮기기 (V) — 글은 두 번 눌러 고치기"}, {T::Crop, L"자르기", L"자르기 (C)"},
             {T::Rect, L"네모", L"네모 (R)"}, {T::Ellipse, L"동그라미", L"동그라미 (O)"},
             {T::Arrow, L"화살표", L"화살표 (A)"}, {T::Line, L"선", L"선 (L)"},
             {T::Pen, L"펜", L"펜 (P)"}, {T::Marker, L"형광펜", L"형광펜 (H)"},
             {T::Text, L"글자", L"글자 (T)"}, {T::Number, L"번호", L"번호 (N)"},
-            {T::Mosaic, L"모자이크", L"모자이크 (M)"}, {T::Blur, L"흐림", L"흐림 (B)"},
-            {T::Redact, L"가리기", L"가리기 (K)"}, {T::Ruler, L"눈금자", L"눈금자 (U)"},
-            {T::Eraser, L"지우개", L"지우개 (E)"}};
+            {T::Callout, L"말풍선", L"말풍선 (Q) — 가리킬 곳에서 놓을 곳으로 끌기"}, {T::Magnify, L"돋보기", L"돋보기 (G) — 작은 곳을 크게"},
+            {T::Spotlight, L"강조", L"스포트라이트 (F) — 고른 곳만 밝게, 나머지는 어둡게"}, {T::Mosaic, L"모자이크", L"모자이크 (M)"},
+            {T::Blur, L"흐림", L"흐림 (B)"}, {T::Redact, L"가리기", L"가리기 (K)"},
+            {T::Ruler, L"눈금자", L"눈금자 (U)"}, {T::Eraser, L"지우개", L"지우개 (E)"}};
+        const int nTools = (int)(sizeof(tools) / sizeof(tools[0]));
+        // 세로 자리가 모자라면 이름 없이 세 줄로
+        int favRows = mode_ == Mode::Draw ? ((int)favs_.size() + (favs_.size() < 7 ? 1 : 0) + 3) / 4 : 0;
+        float need = 34 + ((nTools + 1) / 2) * (rowH + gap) + 12 + (favRows ? 24 + favRows * 36 + 4 : 0) + 94 + 62 + 38 + 44;
+        compact_ = need > avail;
+        int cols = compact_ ? 3 : 2;
+        if (compact_) rowH = 30;
+        float colW = (lw - 6 * (cols - 1)) / cols;
         int k = 0;
         for (auto& [t, label, tip] : tools) {
-            float bx = lx + (k % 2) * (colW + 6), by = ly + (k / 2) * (rowH + gap);
+            float bx = lx + (k % cols) * (colW + 6), by = ly + (k / cols) * (rowH + gap);
             btns_.push_back({IToolFirst + (int)t, D2D1::RectF(bx, by, bx + colW, by + rowH), tip, false, label});
             ++k;
         }
-        ly += ((k + 1) / 2) * (rowH + gap) + 12;
+        ly += ((k + cols - 1) / cols) * (rowH + gap) + 12;
         auto section = [&](const std::wstring& title) {
             secs_.push_back({ly, title});
             ly += 24;
@@ -1278,6 +1703,30 @@ public:
             hintRc_ = D2D1::RectF(lx + 4, ly, lx + lw, ly + h);
             ly += h + 6;
         };
+        // 스타일 즐겨찾기 (도구·색·굵기를 한 번에)
+        if (mode_ == Mode::Draw) {
+            section(L"즐겨찾기");
+            float cw = (lw - 18) / 4;
+            int n = 0;
+            for (size_t i = 0; i < favs_.size(); ++i, ++n) {
+                const Fav& f = favs_[i];
+                int ci = 0;
+                for (int q = 0; q < 8; ++q) if (annot::kColors[q] == f.color) ci = q;
+                std::wstring tip = std::wstring(kColorNames[ci]) + L" " + annot::ToolName(f.tool);
+                if (TextKind(f.tool)) tip += f.font < 22 ? L" · 작은 글자" : f.font > 30 ? L" · 큰 글자" : L"";
+                else tip += f.width < 3.5f ? L" · 가늘게" : f.width > 5.5f ? L" · 굵게" : L"";
+                if (f.fill) tip += L" · 채우기";
+                tip += L" (Alt+" + std::to_wstring(i + 1) + L") — 오른쪽 단추로 빼기";
+                float bx = lx + (n % 4) * (cw + 6), by = ly + (n / 4) * 36;
+                btns_.push_back({IFavFirst + (int)i, D2D1::RectF(bx, by, bx + cw, by + 30), tip});
+            }
+            if (favs_.size() < 7) {
+                float bx = lx + (n % 4) * (cw + 6), by = ly + (n / 4) * 36;
+                btns_.push_back({IFavAdd, D2D1::RectF(bx, by, bx + cw, by + 30), L"지금 도구·색·굵기를 즐겨찾기에 넣기"});
+                ++n;
+            }
+            ly += ((n + 3) / 4) * 36 + 4;
+        }
         if (mode_ == Mode::Crop) {
             section(L"자르기");
             wchar_t buf[96];
@@ -1300,32 +1749,43 @@ public:
             btns_.push_back({IEraseApply, D2D1::RectF(lx, ly, lx + hw, ly + 32), L"지우기 (Enter)"});
             btns_.push_back({IModeDone, D2D1::RectF(lx + hw + 6, ly, lx + lw, ly + 32), L"그만두기 (Esc)"});
         } else if (ia_.Draws() || ia_.selected >= 0) {
-            bool textish = ia_.tool == Tool::Text || ia_.tool == Tool::Number;
-            bool effect = ia_.tool == Tool::Mosaic || ia_.tool == Tool::Blur || ia_.tool == Tool::Redact;
-            if (ia_.selected >= 0 && ia_.selected < (int)doc.shapes.size()) {
-                const auto& sh = doc.shapes[ia_.selected];
-                textish = sh.kind == Tool::Text || sh.kind == Tool::Number;
-                effect = sh.IsEffect();
-            }
-            if (!effect) {
+            Tool kind = ia_.tool;
+            bool sel = ia_.selected >= 0 && ia_.selected < (int)doc.shapes.size();
+            if (sel) kind = doc.shapes[ia_.selected].kind;
+            bool textish = TextKind(kind);
+            bool noStyle = kind == Tool::Mosaic || kind == Tool::Blur || kind == Tool::Redact || kind == Tool::Spotlight || kind == Tool::Eraser;
+            if (!noStyle) {
                 section(L"색");
-                float sw = 24, sgx = (lw - 4 * sw) / 3;
+                // 좁으면 한 줄에 8개
+                int per = compact_ ? 8 : 4;
+                float sw = compact_ ? 17.f : 24.f, sgx = (lw - per * sw) / (per - 1);
                 for (int i = 0; i < 8; ++i) {
-                    float bx = lx + (i % 4) * (sw + sgx), by = ly + (i / 4) * (sw + 8);
-                    btns_.push_back({IColorFirst + i, D2D1::RectF(bx, by, bx + sw, by + sw), L"색"});
+                    float bx = lx + (i % per) * (sw + sgx), by = ly + (i / per) * (sw + 8);
+                    btns_.push_back({IColorFirst + i, D2D1::RectF(bx, by, bx + sw, by + sw), kColorNames[i]});
                 }
-                ly += 2 * (sw + 8) + 6;
+                ly += (8 / per) * (sw + 8) + 6;
                 section(textish ? L"글자 크기" : L"굵기");
                 float ww = (lw - 12) / 3;
                 for (int i = 0; i < 3; ++i)
                     btns_.push_back({IWidthFirst + i, D2D1::RectF(lx + i * (ww + 6), ly, lx + i * (ww + 6) + ww, ly + 30), textish ? L"글자 크기" : L"굵기"});
                 ly += 38;
             }
-            if (ia_.tool == Tool::Rect || ia_.tool == Tool::Ellipse) {
-                btns_.push_back({IFill, D2D1::RectF(lx, ly, lx + lw, ly + 30), L"안쪽 채우기"});
+            if (kind == Tool::Rect || kind == Tool::Ellipse || kind == Tool::Callout) {
+                btns_.push_back({IFill, D2D1::RectF(lx, ly, lx + lw, ly + 30), kind == Tool::Callout ? L"색 말풍선" : L"안쪽 채우기"});
                 ly += 38;
             }
-            if (ia_.selected >= 0) hint(L"고른 도형: 끌어서 옮기기\nDelete로 지우기", 38);
+            if (sel) {
+                if (kind == Tool::Callout) hint(L"끝을 끌면 가리키는 곳만 옮김\n두 번 누르면 글 고치기", 38);
+                else if (kind == Tool::Magnify) hint(L"렌즈와 원래 구역을\n따로 끌어서 옮기기", 38);
+                else if (kind == Tool::Text || kind == Tool::Watermark) hint(L"끌어서 옮기기 · 두 번 눌러 고치기\nDelete로 지우기", 38);
+                else hint(L"고른 도형: 끌어서 옮기기\nDelete로 지우기", 38);
+            } else if (kind == Tool::Callout) {
+                hint(L"가리킬 곳에서 놓을 곳으로 끌기\n그냥 누르면 오른쪽 위에 놓임", 38);
+            } else if (kind == Tool::Magnify) {
+                hint(L"크게 볼 곳을 끌어서 고르기\n렌즈는 옆 빈 곳에 놓임", 38);
+            } else if (kind == Tool::Spotlight) {
+                hint(L"강조할 곳을 끌어서 고르기\n나머지는 어둡게 됨 (여러 곳 가능)", 38);
+            }
         } else {
             hint(L"도구를 골라 그림 위에 그리기\n그린 것을 누르면 고를 수 있음", 38);
         }
@@ -1336,6 +1796,15 @@ public:
         // ── 오른쪽 캡처 목록 머리 ──
         D2D1_RECT_F lr = ListRect();
         btns_.push_back({IListLibrary, D2D1::RectF(lr.right - 12 - 64, lr.top + 11, lr.right - 12, lr.top + 39), L"보관함 열기 — 지난 캡처 모두·검색"});
+        // 여러 장 골랐을 때 목록 아래 묶기 막대
+        if (PickCount() >= 2) {
+            float by = lr.bottom - kBulkH;
+            btns_.push_back({IBulkClear, D2D1::RectF(lr.right - 12 - 28, by + 8, lr.right - 12, by + 34), L"고르기 그만 (Esc)"});
+            float bw = (kListW - 24 - 18) / 4, bx = lr.left + 12, ry = by + 42;
+            const std::pair<int, const wchar_t*> acts[4] = {
+                {IBulkPdf, L"PDF로 묶기"}, {IBulkHwp, L"한글 문서로 보내기"}, {IBulkPpt, L"PowerPoint로 묶기 (글 상자는 고칠 수 있음)"}, {IBulkMerge, L"이어 붙이기"}};
+            for (int i = 0; i < 4; ++i) btns_.push_back({acts[i].first, D2D1::RectF(bx + i * (bw + 6), ry, bx + i * (bw + 6) + bw, ry + 34), acts[i].second});
+        }
 
         // ── 상태 줄 ──
         float sy = H - kStatusH + 3, sh = kStatusH - 6;
@@ -1367,6 +1836,8 @@ public:
 
     void Click(int bid) {
         if (bid >= IToolFirst && bid < IUndo) { SetTool((Tool)(bid - IToolFirst)); return; }
+        if (bid >= IFavFirst && bid < IFavAdd) { ApplyFav(bid - IFavFirst); return; }
+        if (bid == IFavAdd) { AddFav(); return; }
         if (bid >= IColorFirst && bid < IWidthFirst) { ia_.color = annot::kColors[bid - IColorFirst]; ApplyStyleToSelected(); Invalidate(); return; }
         if (bid >= IWidthFirst && bid < IFill) {
             int i = bid - IWidthFirst;
@@ -1384,14 +1855,28 @@ public:
         case ICapScroll: StartCapture(CmdScroll); break;
         case ICapMore: CaptureMenu(); break;
         case IListLibrary: if (g_capture) g_capture(CmdLibrary); break;
-        case IFill: fill_ = !fill_; Invalidate(); break;
+        case IFill: {
+            fill_ = !fill_;
+            int si = ia_.selected;
+            if (si >= 0 && si < (int)doc.shapes.size()) {
+                Tool k = doc.shapes[si].kind;
+                if (k == Tool::Rect || k == Tool::Ellipse || k == Tool::Callout) { doc.Push(); doc.shapes[si].fill = fill_; OnDocChanged(); }
+            }
+            Invalidate();
+            break;
+        }
+        case IBulkPdf: Bulk(BPdf); break;
+        case IBulkHwp: Bulk(BHwp); break;
+        case IBulkPpt: Bulk(BPpt); break;
+        case IBulkMerge: Bulk(BMerge); break;
+        case IBulkClear: ClearPicks(); break;
         case IUndo: if (doc.Undo()) AfterHistory(); break;
         case IRedo: if (doc.Redo()) AfterHistory(); break;
         case IPanel: TogglePanel(!panel_); break;
         case IDecor: Decorate(); break;
         case IMore: MoreMenu(); break;
         case IPin: Pin(); break;
-        case IHwp: SendHwp(); break;
+        case IHwp: HwpMenu(); break;
         case ICopy: Copy(); break;
         case ISaveAs: SaveAs(); break;
         case ICropApply: ApplyCrop(); break;
@@ -1413,23 +1898,70 @@ public:
         }
     }
     bool fill_ = false;
+    bool compact_ = false;                 // 세로 자리가 모자라 도구를 이름 없이 세 줄로
+    std::vector<Fav> favs_ = LoadFavs();
     // 글자 크기를 고르는 중인지 (고른 도형이 있으면 그 도형 기준)
     bool Textish() const {
-        if (ia_.selected >= 0 && ia_.selected < (int)doc.shapes.size()) {
-            Tool k = doc.shapes[ia_.selected].kind;
-            return k == Tool::Text || k == Tool::Number;
-        }
-        return ia_.tool == Tool::Text || ia_.tool == Tool::Number;
+        if (ia_.selected >= 0 && ia_.selected < (int)doc.shapes.size()) return TextKind(doc.shapes[ia_.selected].kind);
+        return TextKind(ia_.tool);
     }
     void ApplyStyleToSelected() {
         int s = ia_.selected;
         if (s < 0 || s >= (int)doc.shapes.size()) return;
         doc.Push();
         auto& sh = doc.shapes[s];
-        if (!sh.IsEffect()) sh.color = ia_.color;
-        if (sh.kind == Tool::Text || sh.kind == Tool::Number) sh.fontSize = ia_.fontSize;
+        if (!sh.IsEffect() && !sh.IsSpot()) sh.color = ia_.color;
+        if (TextKind(sh.kind)) sh.fontSize = ia_.fontSize;
         else sh.width = ia_.width;
         OnDocChanged();
+    }
+    // ── 스타일 즐겨찾기 ──
+    void ApplyFav(int i) {
+        if (i < 0 || i >= (int)favs_.size()) return;
+        const Fav f = favs_[i];
+        SetTool(f.tool);
+        ia_.color = f.color;
+        ia_.width = f.width;
+        ia_.fontSize = f.font;
+        fill_ = f.fill;
+        Invalidate();
+    }
+    void AddFav() {
+        Tool t = ia_.tool;
+        if (mode_ != Mode::Draw || !ia_.Draws() || t == Tool::Eraser || t == Tool::Watermark) {
+            toast::Notice(L"2139", L"그리기 도구(네모·화살표·말풍선 등)를 먼저 고르고 '+'를 누르기", 5);
+            return;
+        }
+        Fav f;
+        f.tool = t;
+        f.color = ia_.color;
+        f.width = ia_.width;
+        f.font = ia_.fontSize;
+        f.fill = fill_ && (t == Tool::Rect || t == Tool::Ellipse || t == Tool::Callout);
+        for (auto& g : favs_)
+            if (g.tool == f.tool && g.color == f.color && std::fabs(g.width - f.width) < 0.1f && std::fabs(g.font - f.font) < 0.1f && g.fill == f.fill) {
+                toast::Notice(L"2B50", L"이미 즐겨찾기에 있음");
+                return;
+            }
+        if (favs_.size() >= 7) { toast::Notice(L"2139", L"즐겨찾기는 7개까지 — 오른쪽 단추로 하나를 빼고 넣기", 5); return; }
+        favs_.push_back(f);
+        SaveFavs(favs_);
+        toast::Notice(L"2B50", L"즐겨찾기에 넣음 — Alt+" + std::to_wstring(favs_.size()) + L"로 바로 고를 수 있음");
+        Invalidate();
+    }
+    void FavMenu(int i) {
+        if (i < 0 || i >= (int)favs_.size()) return;
+        std::vector<ui::MenuItem> m;
+        ui::MenuItem x;
+        x.id = FRemove; x.emoji = L"1F5D1"; x.text = L"즐겨찾기에서 빼기";
+        m.push_back(x);
+        POINT p;
+        GetCursorPos(&p);
+        if (ui::PopupMenu(hwnd_, p, m) == FRemove && i < (int)favs_.size()) {
+            favs_.erase(favs_.begin() + i);
+            SaveFavs(favs_);
+            Invalidate();
+        }
     }
     void AfterHistory() {
         ++baseRev_;
@@ -1673,13 +2205,41 @@ public:
                 else if (h) FillRound(b.r, 8, c.hover);
                 UINT32 col = on ? c.accent : c.text;
                 float sz = b.r.bottom - b.r.top;
-                D2D1_RECT_F ir = D2D1::RectF(b.r.left + 3, b.r.top, b.r.left + 29, b.r.bottom);
+                // 자리가 좁으면 아이콘만 (이름은 말풍선 도움말)
+                D2D1_RECT_F ir = compact_ ? b.r : D2D1::RectF(b.r.left + 3, b.r.top, b.r.left + 29, b.r.bottom);
                 if (!annot::DrawToolIcon(dc_, Brush(col, 1), t, ir, col, std::min(1.f, sz / 34.f))) {
                     const wchar_t* e = t == Tool::Pen ? L"270F" : t == Tool::Marker ? L"1F58D" : t == Tool::Ruler ? L"1F4CF" : L"1F9F9";
                     float cx = (ir.left + ir.right) / 2, cy = (ir.top + ir.bottom) / 2;
                     Emoji(e, D2D1::RectF(cx - 8, cy - 8, cx + 8, cy + 8));
                 }
-                Text(b.label, fl.Get(), D2D1::RectF(ir.right + 3, b.r.top, b.r.right - 2, b.r.bottom), col);
+                if (!compact_) Text(b.label, fl.Get(), D2D1::RectF(ir.right + 3, b.r.top, b.r.right - 2, b.r.bottom), col);
+                continue;
+            }
+            if (b.id >= IFavFirst && b.id < IFavAdd) {
+                int fi = b.id - IFavFirst;
+                if (fi >= (int)favs_.size()) continue;
+                const Fav& f = favs_[fi];
+                bool on = mode_ == Mode::Draw && ia_.tool == f.tool && ia_.color == f.color &&
+                          (TextKind(f.tool) ? std::fabs(ia_.fontSize - f.font) < 0.1f : std::fabs(ia_.width - f.width) < 0.1f);
+                FillRound(b.r, 8, on ? c.accentSoft : (h ? c.hover : c.bgSub));
+                if (on) StrokeRound(b.r, 8, c.accent, 1.5f);
+                UINT32 col = f.color == 0xFFFFFF ? c.text3 : f.color;
+                float u = TextKind(f.tool) ? 0.8f + (f.font - 18.f) / 80.f : 0.75f + (f.width - 2.5f) / 18.f;
+                if (!annot::DrawToolIcon(dc_, Brush(col, 1), f.tool, b.r, col, std::clamp(u, 0.7f, 1.f))) {
+                    const wchar_t* e = f.tool == Tool::Pen ? L"270F" : f.tool == Tool::Marker ? L"1F58D" : L"1F4CF";
+                    float cx = (b.r.left + b.r.right) / 2, cy = (b.r.top + b.r.bottom) / 2;
+                    Emoji(e, D2D1::RectF(cx - 8, cy - 8, cx + 8, cy + 8));
+                    dc_->FillEllipse(D2D1::Ellipse({b.r.right - 7, b.r.bottom - 7}, 3.5f, 3.5f), Brush(col, 1));
+                }
+                if (f.fill) dc_->FillEllipse(D2D1::Ellipse({b.r.right - 7, b.r.top + 7}, 3, 3), Brush(col, 0.6f));
+                continue;
+            }
+            if (b.id == IFavAdd) {
+                FillRound(b.r, 8, h ? c.hover : c.bgSub);
+                StrokeRound(b.r, 8, c.line, 1.f);
+                float cx = (b.r.left + b.r.right) / 2, cy = (b.r.top + b.r.bottom) / 2;
+                LineH(cx - 5, cx + 5, cy, c.text2, 1.5f);
+                LineV(cx, cy - 5, cy + 5, c.text2, 1.5f);
                 continue;
             }
             if (b.id >= IColorFirst && b.id < IWidthFirst) {
@@ -1708,7 +2268,7 @@ public:
             }
             if (b.id == IFill) {
                 FillRound(b.r, 8, fill_ ? c.accentSoft : (h ? c.hover : c.bgSub));
-                Text(fill_ ? L"안쪽 채우기 켬" : L"안쪽 채우기", f.Get(), b.r, fill_ ? c.accent : c.text2, DWRITE_TEXT_ALIGNMENT_CENTER);
+                Text(fill_ ? b.tip + L" 켬" : b.tip, f.Get(), b.r, fill_ ? c.accent : c.text2, DWRITE_TEXT_ALIGNMENT_CENTER);
                 continue;
             }
             bool primary = b.id == ICropApply || b.id == IEraseApply;
@@ -1929,7 +2489,7 @@ public:
             int i = listPress_;
             listPress_ = -1;
             ReleaseCapture();
-            if (ListAt(x, y) == i) Select(i);
+            if (ListAt(x, y) == i) ListClick(i, (GetKeyState(VK_CONTROL) & 0x8000) != 0, (GetKeyState(VK_SHIFT) & 0x8000) != 0);
             return;
         }
         if (press_) {
@@ -1990,6 +2550,7 @@ public:
         case VK_NEXT: if (!ia_.Busy()) Select(cur_ + 1); return true;
         case VK_ESCAPE:
             if (ia_.Busy()) { ia_.Cancel(); Invalidate(); return true; }
+            if (PickCount()) { ClearPicks(); return true; }
             if (mode_ != Mode::Draw) { SetMode(Mode::Draw); return true; }
             if (ia_.selected >= 0) { ia_.selected = -1; Invalidate(); return true; }
             PostMessageW(hwnd_, WM_CLOSE, 0, 0);
@@ -2018,6 +2579,9 @@ public:
         case 'K': SetTool(Tool::Redact); return true;
         case 'U': SetTool(Tool::Ruler); return true;
         case 'E': SetTool(Tool::Eraser); return true;
+        case 'Q': SetTool(Tool::Callout); return true;
+        case 'G': SetTool(Tool::Magnify); return true;
+        case 'F': SetTool(Tool::Spotlight); return true;
         case 'W': SetMode(Mode::Rewrite); return true;
         }
         return false;
@@ -2044,12 +2608,31 @@ LRESULT Editor::OnMessage(UINT msg, WPARAM wp, LPARAM lp) {
         if (LOWORD(lp) == HTCLIENT && (HWND)wp == hwnd_) { UpdateCursor(); return TRUE; }
         break;
     case WM_LBUTTONDOWN: OnDown(GET_X_LPARAM(lp) / scale_, GET_Y_LPARAM(lp) / scale_, wp); return 0;
-    case WM_LBUTTONDBLCLK: OnDown(GET_X_LPARAM(lp) / scale_, GET_Y_LPARAM(lp) / scale_, wp); return 0;
+    case WM_LBUTTONDBLCLK: {
+        float x = GET_X_LPARAM(lp) / scale_, y = GET_Y_LPARAM(lp) / scale_;
+        // 글(글자·말풍선·워터마크)을 두 번 누르면 고쳐 쓰기
+        if (!edit_ && mode_ == Mode::Draw && InCanvas(x, y) && !BtnAt(x, y) && (ia_.tool == Tool::Select || ia_.tool == Tool::None)) {
+            int hit = annot::HitTest(doc, ToImg(x, y), 4 / K());
+            if (hit >= 0 && doc.shapes[hit].HasText()) {
+                ia_.Cancel();
+                ia_.selected = hit;
+                ia_.EditText(hit);
+                Invalidate();
+                return 0;
+            }
+        }
+        OnDown(x, y, wp);
+        return 0;
+    }
     case WM_MOUSEMOVE: OnMove(GET_X_LPARAM(lp) / scale_, GET_Y_LPARAM(lp) / scale_, wp); return 0;
     case WM_LBUTTONUP: OnUp(GET_X_LPARAM(lp) / scale_, GET_Y_LPARAM(lp) / scale_, wp); return 0;
     case WM_MBUTTONDOWN: StartPan(); return 0;
     case WM_RBUTTONUP: {
         float x = GET_X_LPARAM(lp) / scale_, y = GET_Y_LPARAM(lp) / scale_;
+        if (const Btn* b = BtnAt(x, y)) {
+            if (b->id >= IFavFirst && b->id < IFavAdd) { FavMenu(b->id - IFavFirst); return 0; }
+            if (b->id == IHwp) { HwpMenu(); return 0; }
+        }
         int i = ListAt(x, y);
         if (i >= 0) { ListMenu(i); return 0; }
         break;
@@ -2074,6 +2657,13 @@ LRESULT Editor::OnMessage(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_MOUSEHWHEEL: panX_ -= GET_WHEEL_DELTA_WPARAM(wp) / 120.f * 60; Invalidate(); return 0;
     case WM_KEYDOWN: if (OnKey((UINT)wp)) return 0; break;
+    case WM_SYSKEYDOWN:
+        // Alt+1~7: 스타일 즐겨찾기
+        if (wp >= '1' && wp <= '7' && !edit_) { ApplyFav((int)(wp - '1')); return 0; }
+        break;
+    case WM_SYSCHAR:
+        if (wp >= '1' && wp <= '7') return 0;   // 알림음 없이
+        break;
     case WM_KEYUP: if (wp == VK_SPACE) { spaceDown_ = false; UpdateCursor(); return 0; } break;
     case WM_TIMER:
         if (wp == 1) SaveNow();
@@ -2082,6 +2672,7 @@ LRESULT Editor::OnMessage(UINT msg, WPARAM wp, LPARAM lp) {
             KillTimer(hwnd_, 5);
             if (capturing_ && g_capture) g_capture(pendingCap_);
         }
+        if (wp == 6) DoRecapture();
         return 0;
     case WM_SIZE: D2DWindow::OnMessage(msg, wp, lp); LayoutChildren(); if (fitMode_ && wp != SIZE_MINIMIZED) Fit(); return 0;
     case WM_GETMINMAXINFO: {
@@ -2187,10 +2778,20 @@ bool OpenFile(const std::wstring& path) {
     }
     Args a;
     if (!img::Load(path, a.doc.base)) return false;
+    annot::LoadLayers(path, a.doc);   // 예전에 그린 도형을 다시 고칠 수 있게
     a.path = path;
     store::ReadSource(path, a.meta);
     Open(std::move(a));
     return true;
+}
+
+std::wstring WatermarkText(int64_t timeMs) {
+    std::wstring t = util::Trim(Cfg().wmText);
+    if (Cfg().wmDate) {
+        std::wstring d = store::FormatTime(timeMs, L"yyyy.MM.dd");
+        t = t.empty() ? d : t + L" · " + d;
+    }
+    return t;
 }
 
 void NoteCapture(const std::wstring& path, const store::Meta& meta, int w, int h) {
@@ -2247,26 +2848,57 @@ bool SelfCheck(const std::wstring& pa, const std::wstring& pb, std::wstring& why
     if (ib < 0 || !e->items_[ib]->doc || e->items_[ib]->doc->shapes.size() != 1) return fail(L"앞 그림의 도형을 맡겨 둠");
     e->Select(ib);
     if (!util::PathEquals(e->path, pb) || e->doc.shapes.size() != 1) return fail(L"다시 고르면 도형 그대로");
+    // 편집 기록 보관: 저장하고 닫았다가 다시 열어도 도형을 고칠 수 있음
+    e->dirty_ = true;
+    e->SaveNow();
+    if (e->dirty_) return fail(L"도형째 저장");
+    img::Image baseB = e->doc.base;
     e->Select(e->cur_ + 1 < (int)e->items_.size() ? e->cur_ + 1 : 0);   // PgDn과 같은 길
     KillTimer(e->hwnd(), 1);
     e->dirty_ = false;
     for (auto& it : e->items_) it->dirty = false;
     g_eds.clear();
+    if (!OpenFile(pb)) return fail(L"다시 열기");
+    Editor* e2 = Workspace();
+    bool kept = e2 && e2->doc.shapes.size() == 1 && e2->doc.shapes[0].kind == Tool::Rect && e2->doc.base.px == baseB.px;
+    if (e2) { KillTimer(e2->hwnd(), 1); e2->dirty_ = false; }
+    g_eds.clear();
+    if (!kept) { why = L"다시 열어도 도형을 고칠 수 있음"; return false; }
     return true;
 }
 
-bool Shot(const img::Image& im, const std::wstring& png, bool withPanel) {
+bool Shot(const img::Image& im, const std::wstring& png, int variant) {
+    bool withPanel = variant == 1;
     Args a;
     a.doc.base = im;
     annot::Shape r;
     r.kind = Tool::Rect; r.color = annot::kColors[0]; r.width = 4;
     r.pts = {{30, 30}, {(float)im.w / 2, (float)im.h / 3}};
-    a.doc.shapes.push_back(r);
+    if (variant != 2) a.doc.shapes.push_back(r);
     annot::Shape n;
     n.kind = Tool::Number; n.color = annot::kColors[4]; n.fontSize = 26; n.number = 1;
     n.pts = {{30, 30}};
     a.doc.shapes.push_back(n);
     a.doc.nextNumber = 2;
+    if (variant == 2) {
+        // 새 도구 보기: 스포트라이트 · 말풍선 · 돋보기 · 워터마크
+        float W = (float)im.w, H = (float)im.h;
+        annot::Shape sp;
+        sp.kind = Tool::Spotlight;
+        sp.pts = {{W * 0.05f, H * 0.08f}, {W * 0.55f, H * 0.42f}};
+        a.doc.shapes.push_back(sp);
+        annot::Shape cl;
+        cl.kind = Tool::Callout; cl.color = annot::kColors[4]; cl.width = 4; cl.fontSize = 22;
+        cl.text = L"여기를 눌러 저장";
+        cl.pts = {{W * 0.3f, H * 0.3f}, {W * 0.36f, H * 0.5f}};
+        a.doc.shapes.push_back(cl);
+        annot::Shape mg;
+        mg.kind = Tool::Magnify; mg.color = annot::kColors[0]; mg.width = 4;
+        mg.pts = {{W * 0.12f, H * 0.62f}, {W * 0.12f + 40, H * 0.62f + 40}};
+        annot::PlaceLens(mg, im.w, im.h);
+        a.doc.shapes.push_back(mg);
+        a.doc.shapes.push_back(annot::MakeWatermark(im, L"㈜영남대학교기술지주 · 2026.12.10", 0));
+    }
     a.path = L"";
     Open(std::move(a));
     if (g_eds.empty()) return false;
@@ -2283,7 +2915,12 @@ bool Shot(const img::Image& im, const std::wstring& png, bool withPanel) {
         if (e->text_) SetWindowTextW(e->text_, L"깃털 캡처 설정\r\n저장 폴더  사진\\깃털 캡처\r\n파일 이름  {날짜}_{시각}_{앱}");
     }
     e->status_ = L"자동 저장함 14:03:22";
-    e->ia_.tool = Tool::Rect;
+    e->ia_.tool = variant == 2 ? Tool::Callout : Tool::Rect;
+    if (variant == 2) {
+        // 여러 장 묶기 막대도 보이게
+        int n2 = 0;
+        for (auto& it : e->items_) if (n2 < 3) { it->picked = true; ++n2; }
+    }
     e->Invalidate();
     MSG m;
     // 목록 작은 그림이 다 올 때까지 (최대 2초)

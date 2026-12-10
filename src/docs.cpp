@@ -2,6 +2,7 @@
 #include "util.h"
 #include <cstring>
 #include <ctime>
+#include <cmath>
 
 namespace docs {
 
@@ -260,7 +261,12 @@ std::vector<uint8_t> BuildHwpx(const std::wstring& title, const std::vector<Hwpx
         // 크기: 96dpi 기준 1점 = 75 HWPUNIT, 쪽 본문 폭(42520)을 넘지 않게
         long long W = (long long)it.image.w * 75, H = (long long)it.image.h * 75;
         const long long maxW = 42520, maxH = 62000;
-        if (W > maxW) { H = H * maxW / W; W = maxW; }
+        if (it.widthMm > 0) {
+            // 정한 너비에 꼭 맞춤 (1mm = 7200/25.4 HWPUNIT)
+            long long want = (long long)std::llround(it.widthMm * 7200.0 / 25.4);
+            H = std::max(1LL, H * want / std::max(1LL, W));
+            W = want;
+        } else if (W > maxW) { H = H * maxW / W; W = maxW; }
         if (H > maxH) { W = W * maxH / H; H = maxH; }
         std::string w = std::to_string(W), h = std::to_string(H), id = std::to_string(++objId);
         std::string pic =

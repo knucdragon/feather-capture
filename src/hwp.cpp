@@ -29,6 +29,13 @@ int DpmForWidth(int w, double maxMm) {
     return (int)std::ceil(w / (maxMm / 1000.0));
 }
 
+int DpmForExact(int w, double widthMm) {
+    if (widthMm <= 0 || w <= 0) return DpmForWidth(w);
+    return std::max(1, (int)std::lround(w / (widthMm / 1000.0)));
+}
+
+const int kWidthChoices[7] = {0, 160, 150, 120, 100, 80, 60};
+
 namespace {
 
 // ── IDispatch 도우미 ──
@@ -141,7 +148,7 @@ Com<IDispatch> FindHwp() {
 }
 
 // 쪽 너비에 맞는 해상도를 담아 클립보드에 (24비트 DIB)
-bool ClipForHwp(const img::Image& im) {
+bool ClipForHwp(const img::Image& im, double widthMm) {
     if (im.empty()) return false;
     int w = im.w, h = im.h, stride = ((w * 3 + 3) & ~3);
     size_t bytes = sizeof(BITMAPINFOHEADER) + (size_t)stride * h;
@@ -156,7 +163,7 @@ bool ClipForHwp(const img::Image& im) {
     bi->biPlanes = 1;
     bi->biBitCount = 24;
     bi->biSizeImage = (DWORD)(stride * h);
-    bi->biXPelsPerMeter = bi->biYPelsPerMeter = DpmForWidth(w);
+    bi->biXPelsPerMeter = bi->biYPelsPerMeter = DpmForExact(w, widthMm);
     uint8_t* bits = p + sizeof(*bi);
     for (int y = 0; y < h; ++y) {
         const uint32_t* s = im.row(h - 1 - y);
@@ -203,7 +210,7 @@ Outcome Send(const std::vector<Item>& items, const std::wstring& title, std::wst
         int n = Cfg().hwpCaption ? NextFigureNumber(DocText(h.Get())) : 0;
         bool ok = true;
         for (auto& it : items) {
-            if (!ClipForHwp(it.image)) { ok = false; break; }
+            if (!ClipForHwp(it.image, it.widthMm < 0 ? Cfg().hwpWidthMm : it.widthMm)) { ok = false; break; }
             Run(h.Get(), L"ParagraphShapeAlignCenter");
             if (!Run(h.Get(), L"Paste")) { ok = false; break; }
             Run(h.Get(), L"BreakPara");
@@ -230,6 +237,7 @@ Outcome Send(const std::vector<Item>& items, const std::wstring& title, std::wst
         x.image = it.image;
         if (Cfg().hwpCaption) x.caption = L"그림 " + std::to_wstring(n++) + L"." + (it.caption.empty() ? L"" : L" " + it.caption);
         x.note = it.note;
+        x.widthMm = it.widthMm < 0 ? Cfg().hwpWidthMm : it.widthMm;
         list.push_back(std::move(x));
     }
     std::wstring dir = util::Join(Cfg().SaveFolder(), L"한글 문서");
