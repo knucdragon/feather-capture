@@ -2188,7 +2188,7 @@ public:
         auto fh = Format(12.f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         Text(L"편집 도구", fh.Get(), D2D1::RectF(14, kBarH + 8, kLeftW - 10, kBarH + 30), c.text3);
         for (auto& sec : secs_) Text(sec.second, fh.Get(), D2D1::RectF(14, sec.first, kLeftW - 10, sec.first + 20), c.text3);
-        if (!hint_.empty()) {
+        if (!hint_.empty() && hintRc_.bottom <= H - kStatusH - 2) {   // 자리가 모자라면 안내 글은 뺌
             auto fw = WrapFormat(12.f);
             TextTop(hint_, fw.Get(), hintRc_, c.text2);
         }
@@ -2894,7 +2894,7 @@ bool Shot(const img::Image& im, const std::wstring& png, int variant) {
         a.doc.shapes.push_back(cl);
         annot::Shape mg;
         mg.kind = Tool::Magnify; mg.color = annot::kColors[0]; mg.width = 4;
-        mg.pts = {{W * 0.12f, H * 0.62f}, {W * 0.12f + 40, H * 0.62f + 40}};
+        mg.pts = {{W * 0.4f, H * 0.64f}, {W * 0.4f + 44, H * 0.64f + 44}};
         annot::PlaceLens(mg, im.w, im.h);
         a.doc.shapes.push_back(mg);
         a.doc.shapes.push_back(annot::MakeWatermark(im, L"㈜영남대학교기술지주 · 2026.12.10", 0));
