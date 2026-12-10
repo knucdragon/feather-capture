@@ -56,6 +56,12 @@ std::set<std::wstring> g_piiWatch;     // 판독이 끝나면 개인정보를 �
 int g_delayLeft = 0;
 bool g_pinNext = false;                 // 다음 캡처를 바로 핀으로
 bool g_shotMode = false;
+bool g_welcome = false;                 // 처음 실행 안내 (첫 영역 고르기가 끝난 뒤)
+
+void ShowWelcome() {
+    toast::Notice(L"1FAB6", L"깃털 캡처 준비 완료 — PrtScn 또는 Ctrl+Shift+C로 캡처, 알림 영역 아이콘에 모든 기능", 8, L"설정",
+                  [] { settingswnd::Show(0); });
+}
 
 // ── 단축키 ──
 void RegisterKeys(bool report) {
@@ -337,6 +343,13 @@ void Finish(img::Image image, annot::Doc doc, RECT screen, store::Meta meta, ov:
     if (Cfg().piiDetect && Cfg().piiWarn && Cfg().ocrEnabled) g_piiWatch.insert(util::Lower(path));
     library::OnIndexChanged();
     POINT center{(screen.left + screen.right) / 2, (screen.top + screen.bottom) / 2};
+    // 편집 창으로 가지 않는 캡처도 열린 편집 창의 목록에는 올려 둠
+    bool toEditor = action == ov::Action::Edit || (action == ov::Action::Done && Cfg().afterCapture == 0);
+    if (!toEditor) {
+        editor::NoteCapture(path, meta, image.w, image.h);
+        editor::RestoreAfterCapture();
+    }
+    if (action == ov::Action::Done && toEditor) action = ov::Action::Edit;
     switch (action) {
     case ov::Action::Pin: pin::Open(image, screen, path); break;
     case ov::Action::Edit: {
@@ -382,9 +395,10 @@ store::Meta MetaFor(const std::shared_ptr<cap::Snapshot>& snap, RECT screen) {
 void OnOverlay(ov::Result& r) {
     using ov::Action;
     using ov::Purpose;
-    if (r.action == Action::Cancel) { g_pinNext = false; return; }
-    if (r.action == Action::Color) { CopyColor(r.color, r.colorRgb ? 1 : 0); return; }
-    if (r.action == Action::Ocr) { OcrCopy(r.image); return; }
+    if (g_welcome) { g_welcome = false; ShowWelcome(); }
+    if (r.action == Action::Cancel) { g_pinNext = false; editor::RestoreAfterCapture(); return; }
+    if (r.action == Action::Color) { CopyColor(r.color, r.colorRgb ? 1 : 0); editor::RestoreAfterCapture(); return; }
+    if (r.action == Action::Ocr) { OcrCopy(r.image); editor::RestoreAfterCapture(); return; }
     store::Meta meta = MetaFor(r.snap, r.screen);
     if (r.action == Action::Region) {
         switch (r.purpose) {
@@ -396,8 +410,8 @@ void OnOverlay(ov::Result& r) {
                 Finish(im, d, region, m, ov::Action::Done, false);
             });
             break;
-        case Purpose::Watch: watch::Start(r.screen, meta); break;
-        case Purpose::Compare: compare::SetBefore(r.screen, img::Crop(r.snap->img, r.snap->ToImg(r.screen)), meta); break;
+        case Purpose::Watch: watch::Start(r.screen, meta); editor::RestoreAfterCapture(); break;
+        case Purpose::Compare: compare::SetBefore(r.screen, img::Crop(r.snap->img, r.snap->ToImg(r.screen)), meta); editor::RestoreAfterCapture(); break;
         default: Finish(r.image, std::move(r.doc), r.screen, meta, Action::Done, false); break;
         }
         return;
@@ -470,8 +484,8 @@ void HandleArgs(const std::vector<std::wstring>& args, bool startup) {
         else if (a == L"/reload") { Cfg().Load(); ApplySettings(); }
         else if (!startup && a.size() && a[0] != L'/') editor::OpenFile(args[i]);
     }
-    if (!startup && args.empty())
-        toast::Notice(L"1FAB6", L"깃털 캡처가 알림 영역에서 실행 중 — PrtScn으로 캡처", 5, L"보관함", [] { library::Show(); });
+    // 이미 떠 있는데 다시 실행: 바로 영역 지정
+    if (!startup && args.empty()) Command(CmdRegion);
 }
 
 LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -621,6 +635,15 @@ int Shots(const std::wstring& dir) {
     img::Fill(edited, RECT{0, 0, 40, 40}, 0xFFF04452);
     rep.Check(store::SaveEdited(saved, edited) && !store::OriginalOf(saved).empty(), L"편집 바로 반영·원본 보관");
     rep.Check(store::RestoreOriginal(saved), L"원본으로 되돌리기");
+    {   // 편집 창 캡처 목록: 새 캡처가 맨 위, 골라서 편집, 도형째 맡겨 두기
+        store::Meta m2 = meta;
+        m2.app = L"selftest2";
+        m2.timeMs = meta.timeMs + 1000;
+        std::wstring saved2 = store::SaveCapture(img::Scale(sample, sample.w / 2, sample.h / 2), m2);
+        std::wstring why;
+        bool ok = !saved2.empty() && editor::SelfCheck(saved, saved2, why);
+        rep.Check(ok, L"캡처 목록에서 골라 편집" + (why.empty() ? L"" : L" — " + why));
+    }
     // 증빙 띠
     img::Image ev = fx::EvidenceBand(sample, meta, fx::PixelSha(sample));
     rep.Check(ev.w == sample.w && ev.h > sample.h + 40, L"증빙 띠");
@@ -839,11 +862,14 @@ int Main(HINSTANCE inst, const std::wstring& cmdline) {
         if (GetLastError() == ERROR_ALREADY_EXISTS) {
             HWND other = FindWindowW(kMainClass, nullptr);
             if (other) {
+                // 떠 있는 쪽이 영역 지정 화면·편집 창을 앞으로 띄울 수 있게 먼저 허락
+                DWORD pid = 0;
+                GetWindowThreadProcessId(other, &pid);
+                AllowSetForegroundWindow(pid ? pid : ASFW_ANY);
                 std::wstring s = cmdline;
                 COPYDATASTRUCT cd{1, (DWORD)((s.size() + 1) * sizeof(wchar_t)), (void*)s.c_str()};
                 DWORD_PTR res = 0;
                 SendMessageTimeoutW(other, WM_COPYDATA, 0, (LPARAM)&cd, SMTO_ABORTIFHUNG, 3000, &res);
-                AllowSetForegroundWindow(ASFW_ANY);
             }
             if (mutex) CloseHandle(mutex);
             return 0;
@@ -874,6 +900,7 @@ int Main(HINSTANCE inst, const std::wstring& cmdline) {
         editor::Open(std::move(a));
     });
     settingswnd::SetApplyHandler([] { ApplySettings(); });
+    editor::SetCaptureHandler([](int c) { Command(c); });
     // 설정 창에서 새 단축키를 받는 동안은 등록한 단축키를 잠시 풀어 둠 (안 그러면 키가 설정 창까지 오지 않음)
     settingswnd::SetSuspendHandler([](bool on) {
         if (on) { for (int c = 1; c < CmdCount; ++c) UnregisterHotKey(g_main, c); }
@@ -903,15 +930,16 @@ int Main(HINSTANCE inst, const std::wstring& cmdline) {
 
     bool tray = false;
     for (auto& a : args) tray |= util::Lower(a) == L"/tray";
+    // 직접 실행하면(시작 메뉴·바탕 화면) 바로 영역 지정 — 윈도 시작 때 자동 실행(/tray)은 알림 영역에만
+    bool startCapture = !tray && args.empty();
     if (Cfg().fresh) {
         Cfg().Save();
-        toast::Notice(L"1FAB6", L"깃털 캡처 준비 완료 — PrtScn 또는 Ctrl+Shift+C로 캡처, 알림 영역 아이콘에 모든 기능", 8, L"설정",
-                      [] { settingswnd::Show(0); });
+        if (startCapture) g_welcome = true;
+        else ShowWelcome();
         if (!ocr::KoreanAvailable()) SetTimer(g_main, 101, 9000, nullptr);
-    } else if (!tray && args.empty()) {
-        toast::Notice(L"1FAB6", L"깃털 캡처가 알림 영역에서 실행 중 — PrtScn으로 캡처", 4);
     }
     HandleArgs(args, true);
+    if (startCapture) RunOnUi([] { Command(CmdRegion); });
 
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {

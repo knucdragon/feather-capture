@@ -157,7 +157,9 @@ public:
             rows.push_back(ChoiceVals(L"JPG 화질", L"높을수록 또렷하고 파일이 커짐", {L"80", L"90", L"92", L"95", L"100"}, {80, 90, 92, 95, 100}, c.jpgQuality));
             rows.push_back(Head(L"캡처한 뒤"));
             rows.push_back(Tog(L"클립보드에도 복사", L"자동 저장과 함께 바로 붙여 넣을 수 있게", c.copyToClipboard));
-            rows.push_back(Tog(L"화면 구석에 미리보기", L"끌어 놓기·편집·고정·한글로 보내기", c.showToast));
+            rows.push_back(ChoiceRef(L"캡처하면", L"편집 창: 오른쪽 캡처 목록 맨 위에 쌓이고 바로 편집 · 미리보기: 화면 구석에 작게만",
+                                     {L"편집 창에 띄우기", L"구석 미리보기만"}, c.afterCapture));
+            rows.push_back(Tog(L"화면 구석에 미리보기", L"'구석 미리보기만'일 때 — 끌어 놓기·편집·고정·한글로 보내기", c.showToast));
             rows.push_back(ChoiceVals(L"미리보기 보이는 시간", L"", {L"4초", L"6초", L"10초", L"20초"}, {4, 6, 10, 20}, c.toastSeconds));
             rows.push_back(Info(L"자동 저장은 늘 켜져 있음", L"캡처는 찍는 즉시 저장되고, 편집한 내용도 같은 파일에 바로 반영됨. 처음 모습은 보관함에서 '원본으로'로 되돌릴 수 있음"));
             break;

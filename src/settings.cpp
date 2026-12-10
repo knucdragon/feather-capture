@@ -182,6 +182,7 @@ void Settings::Load() {
     hideDesktopIcons = Bo(L"hideDesktopIcons", hideDesktopIcons);
     includeCursor = Bo(L"includeCursor", includeCursor);
     showToast = Bo(L"showToast", showToast);
+    afterCapture = std::clamp(I(L"afterCapture", afterCapture), 0, 1);
     toastSeconds = std::clamp(I(L"toastSeconds", toastSeconds), 2, 60);
     autoDetect = Bo(L"autoDetect", autoDetect);
     magnifier = Bo(L"magnifier", magnifier);
@@ -243,6 +244,7 @@ void Settings::Save() const {
     num(L"hideDesktopIcons", hideDesktopIcons);
     num(L"includeCursor", includeCursor);
     num(L"showToast", showToast);
+    num(L"afterCapture", afterCapture);
     num(L"toastSeconds", toastSeconds);
     num(L"autoDetect", autoDetect);
     num(L"magnifier", magnifier);

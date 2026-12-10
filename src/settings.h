@@ -48,6 +48,7 @@ struct Settings {
     bool hideDesktopIcons = false;
     bool includeCursor = false;
     bool showToast = true;
+    int afterCapture = 0;               // 0 편집 창(캡처 목록)에 띄움 1 화면 구석 미리보기만
     int toastSeconds = 6;
     bool autoDetect = true;             // 창·UI 요소 자동 감지
     bool magnifier = true;
