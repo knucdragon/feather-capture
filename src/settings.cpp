@@ -182,7 +182,11 @@ void Settings::Load() {
     hideDesktopIcons = Bo(L"hideDesktopIcons", hideDesktopIcons);
     includeCursor = Bo(L"includeCursor", includeCursor);
     showToast = Bo(L"showToast", showToast);
-    afterCapture = std::clamp(I(L"afterCapture", afterCapture), 0, 1);
+    afterCapture = std::clamp(I(L"afterCapture", afterCapture), 0, 3);
+    launchAction = std::clamp(I(L"launchAction", launchAction), 0, 4);
+    afterSelect = std::clamp(I(L"afterSelect", afterSelect), 0, 2);
+    closeAction = std::clamp(I(L"closeAction", closeAction), 0, 1);
+    setupVer = std::max(0, I(L"setupVer", setupVer));
     toastSeconds = std::clamp(I(L"toastSeconds", toastSeconds), 2, 60);
     autoDetect = Bo(L"autoDetect", autoDetect);
     magnifier = Bo(L"magnifier", magnifier);
@@ -251,6 +255,10 @@ void Settings::Save() const {
     num(L"includeCursor", includeCursor);
     num(L"showToast", showToast);
     num(L"afterCapture", afterCapture);
+    num(L"launchAction", launchAction);
+    num(L"afterSelect", afterSelect);
+    num(L"closeAction", closeAction);
+    num(L"setupVer", setupVer);
     num(L"toastSeconds", toastSeconds);
     num(L"autoDetect", autoDetect);
     num(L"magnifier", magnifier);

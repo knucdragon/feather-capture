@@ -48,7 +48,12 @@ struct Settings {
     bool hideDesktopIcons = false;
     bool includeCursor = false;
     bool showToast = true;
-    int afterCapture = 0;               // 0 편집 창(캡처 목록)에 띄움 1 화면 구석 미리보기만
+    int afterCapture = 0;               // 0 편집 창(캡처 목록)에 띄움 1 화면 구석 미리보기만 2 화면에 고정 3 저장만(아무것도 안 띄움)
+    // ── 기본 동작 ──
+    int launchAction = 0;               // 프로그램을 실행하면: 0 영역 고르기 1 편집 창 2 창 고르기 3 전체 화면 찍기 4 알림 영역에서 기다리기
+    int afterSelect = 0;                // 영역을 고르면: 0 도구 막대 1 바로 편집 창 2 바로 저장
+    int closeAction = 0;                // 창을 모두 닫으면: 0 알림 영역에서 단축키 기다리기 1 깃털찰칵 끝내기
+    int setupVer = 0;                   // 처음 설정을 마친 판 (0이면 다음에 직접 실행할 때 처음 설정 창)
     int toastSeconds = 6;
     bool autoDetect = true;             // 창·UI 요소 자동 감지
     bool magnifier = true;

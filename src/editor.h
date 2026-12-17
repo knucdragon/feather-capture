@@ -27,6 +27,11 @@ void SetCaptureHandler(std::function<void(int)> fn);
 int Count();
 void CloseAll();   // 저장할 것은 저장하고 닫음
 
+// 편집 창을 닫으면 부름
+void SetClosedHandler(std::function<void()> fn);
+// 편집 창(캡처 목록)을 앞으로 — 없으면 가장 최근 캡처로 엶. 캡처가 하나도 없으면 false
+bool ShowWorkspace();
+
 // 워터마크 글 (설정의 글 + 날짜)
 std::wstring WatermarkText(int64_t timeMs);
 

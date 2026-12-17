@@ -1,5 +1,6 @@
 #include "overlay.h"
 #include "settings.h"
+#include "settingswnd.h"
 #include "util.h"
 #include <cmath>
 #include <dwmapi.h>
@@ -12,7 +13,7 @@ namespace {
 enum Btn : int {
     BNone = 0,
     BToolFirst = 100,   // + (int)annot::Tool
-    BUndo = 200, BRedo, BOcr, BPin, BEdit, BHwp, BSave, BCancel, BDone, BTable, BQr,
+    BUndo = 200, BRedo, BOcr, BPin, BEdit, BHwp, BSave, BCancel, BDone, BTable, BQr, BSettings,
     BColorFirst = 300,  // + 색 번호
     BWidthFirst = 400,  // + 굵기 번호
 };
@@ -314,6 +315,7 @@ protected:
         items.push_back({BHwp, L"한글 문서로 보내기 (Ctrl+H)", false});
         items.push_back({BSave, L"다른 이름으로 저장 (Ctrl+S)", false});
         items.push_back({0, L"", true});
+        items.push_back({BSettings, L"설정 — 영역을 고르면·캡처하면·단축키", false});
         items.push_back({BCancel, L"그만두기 (Esc)", false});
         items.push_back({BDone, L"끝내기 — 복사·자동 저장 (Enter)", false});
         float W = pad * 2;
@@ -489,6 +491,7 @@ protected:
             case BPin: Emoji(L"1F4CC", ir); break;
             case BHwp: Emoji(L"1F4C4", ir); break;
             case BSave: Emoji(L"1F4BE", ir); break;
+            case BSettings: Emoji(L"2699", ir); break;
             case BCancel: Cross((b.r.left + b.r.right) / 2, (b.r.top + b.r.bottom) / 2, 12 * u_, fg, 1.8f * u_); break;
             default:
                 if (b.id >= BToolFirst && b.id < BUndo) ToolIcon((annot::Tool)(b.id - BToolFirst), b.r, col);
@@ -593,6 +596,11 @@ protected:
         NormalizeSel();
         if (sel_.right - sel_.left < 2 || sel_.bottom - sel_.top < 2) { state_ = State::Select; return; }
         if (!WantsToolbar()) { Finish(purpose_ == Purpose::Ocr ? Action::Ocr : Action::Region); return; }
+        // '영역을 고르면' 설정: 도구 막대 없이 바로 편집 창 또는 바로 저장
+        bool simple = purpose_ == Purpose::Capture || purpose_ == Purpose::Element || purpose_ == Purpose::Window || purpose_ == Purpose::Fixed ||
+                      purpose_ == Purpose::Freeform;
+        if (simple && Cfg().afterSelect == 1) { Finish(Action::Edit); return; }
+        if (simple && Cfg().afterSelect == 2) { Finish(Action::Done); return; }
         state_ = State::Adjust;
         if (Cfg().beforeMarkup == false) ia_.tool = annot::Tool::None;
         Layout();
@@ -635,6 +643,11 @@ protected:
         case BHwp: Finish(Action::Hwp); break;
         case BSave: Finish(Action::SaveAs); break;
         case BCancel: Finish(Action::Cancel); break;
+        case BSettings:
+            // 고르기 화면을 닫고 설정 창 (화면 맨 위를 덮고 있으면 설정 창이 가려짐)
+            Finish(Action::Cancel);
+            RunOnUi([] { settingswnd::Show(settingswnd::PageBasic); });
+            break;
         case BDone: Finish(Action::Done); break;
         }
     }

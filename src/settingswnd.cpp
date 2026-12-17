@@ -61,12 +61,14 @@ struct Row {
     std::wstring buttonText;
     int cmd = 0;
     bool password = false;
+    bool primary = false;      // 눈에 띄는 파란 단추
     HWND edit = nullptr;
 };
 
-const wchar_t* kPages[] = {L"저장", L"캡처", L"단축키", L"글자 인식", L"개인정보", L"보관함·되감기", L"번역", L"일반"};
-const wchar_t* kPageEmoji[] = {L"1F4BE", L"1F4F7", L"2328", L"1F50D", L"1F6E1", L"1F5C2", L"1F310", L"2699"};
-const int kPageCount = 8;
+const wchar_t* kPages[] = {L"기본 동작", L"저장", L"캡처", L"단축키", L"글자 인식", L"개인정보", L"보관함·되감기", L"번역", L"일반"};
+const wchar_t* kPageEmoji[] = {L"1FAB6", L"1F4BE", L"1F4F7", L"2328", L"1F50D", L"1F6E1", L"1F5C2", L"1F310", L"2699"};
+const int kPageCount = PageCount;
+static_assert(sizeof(kPages) / sizeof(kPages[0]) == PageCount, "쪽 이름 수");
 
 void Changed() {
     Cfg().Save();
@@ -108,6 +110,15 @@ Row Button(const std::wstring& l, const std::wstring& d, const std::wstring& bt,
 }
 Row Info(const std::wstring& l, const std::wstring& d) { Row r; r.kind = K::Info; r.label = l; r.desc = d; return r; }
 Row HotkeyRow(int cmd) { Row r; r.kind = K::Hotkey; r.label = CmdName(cmd); r.cmd = cmd; return r; }
+Row AutoStartRow() {
+    Row r;
+    r.kind = K::Toggle;
+    r.label = L"윈도를 켜면 깃털찰칵 실행";
+    r.desc = L"알림 영역에서 기다려 단축키·PrtScn이 언제든 먹힘";
+    r.getB = [] { return AutoStart(); };
+    r.setB = [](bool v) { SetAutoStart(v); };
+    return r;
+}
 
 class Win;
 Win* g_win = nullptr;
@@ -118,9 +129,12 @@ public:
     std::vector<Row> rows;
     float scrollY = 0;
     int listening = 0;   // 단축키 받는 중인 명령
+    bool welcome = false;                 // 처음 설정 (왼쪽 목록 없이 한 쪽)
+    std::function<void()> onDone;         // 처음 설정을 닫으면
 
-    bool Create(int p) {
+    bool Create(int p, bool wel = false) {
         page = p;
+        welcome = wel;
         POINT c;
         GetCursorPos(&c);
         MONITORINFO mi{sizeof(mi)};
@@ -128,7 +142,8 @@ public:
         RECT wa = mi.rcWork;
         float s = DpiScale(nullptr);
         int w = (int)(880 * s), h = std::min((int)(700 * s), (int)(wa.bottom - wa.top - 40));
-        if (!CreateTop(L"설정 — 깃털찰칵", WS_OVERLAPPEDWINDOW & ~WS_MAXIMIZEBOX, 0, nullptr, wa.left + (wa.right - wa.left - w) / 2,
+        if (welcome) w = (int)(720 * s);
+        if (!CreateTop(welcome ? L"깃털찰칵 시작하기" : L"설정 — 깃털찰칵", WS_OVERLAPPEDWINDOW & ~WS_MAXIMIZEBOX, 0, nullptr, wa.left + (wa.right - wa.left - w) / 2,
                        wa.top + (wa.bottom - wa.top - h) / 2, w, h))
             return false;
         EnsureGdiFonts();
@@ -145,8 +160,10 @@ public:
         scrollY = 0;
         if (listening) Listen(0);
         auto& c = Cfg();
+        if (welcome) { BasicRows(true); FinishBuild(); return; }
         switch (page) {
-        case 0:
+        case PageBasic: BasicRows(false); break;
+        case PageSave:
             rows.push_back(Head(L"저장 폴더"));
             rows.push_back(Button(L"캡처를 저장할 폴더", c.SaveFolder(), L"바꾸기", [this] { PickFolder(); }));
             rows.push_back(ChoiceRef(L"하위 폴더", L"저장 폴더 안을 나누는 방법", {L"나누지 않음", L"월별 (2026-12)", L"날짜별 (2026-12-07)", L"앱별 (chrome)"}, c.subfolder));
@@ -155,19 +172,12 @@ public:
             rows.push_back(Head(L"파일 형식"));
             rows.push_back(ChoiceRef(L"그림 형식", L"PNG는 글자가 또렷하고 판독 정보를 그림 안에 담을 수 있음", {L"PNG", L"JPG", L"BMP"}, c.format));
             rows.push_back(ChoiceVals(L"JPG 화질", L"높을수록 또렷하고 파일이 커짐", {L"80", L"90", L"92", L"95", L"100"}, {80, 90, 92, 95, 100}, c.jpgQuality));
-            rows.push_back(Head(L"캡처한 뒤"));
-            rows.push_back(Tog(L"클립보드에도 복사", L"자동 저장과 함께 바로 붙여 넣을 수 있게", c.copyToClipboard));
-            rows.push_back(ChoiceRef(L"캡처하면", L"편집 창: 오른쪽 캡처 목록 맨 위에 쌓이고 바로 편집 · 미리보기: 화면 구석에 작게만",
-                                     {L"편집 창에 띄우기", L"구석 미리보기만"}, c.afterCapture));
-            rows.push_back(Tog(L"화면 구석에 미리보기", L"'구석 미리보기만'일 때 — 끌어 놓기·편집·고정·한글로 보내기", c.showToast));
-            rows.push_back(ChoiceVals(L"미리보기 보이는 시간", L"", {L"4초", L"6초", L"10초", L"20초"}, {4, 6, 10, 20}, c.toastSeconds));
             rows.push_back(Info(L"자동 저장은 늘 켜져 있음", L"캡처는 찍는 즉시 저장되고, 편집한 내용도 같은 파일에 바로 반영됨. 처음 모습은 보관함에서 '원본으로'로 되돌릴 수 있음"));
             break;
-        case 1:
+        case PageCapture:
             rows.push_back(Head(L"영역 고르기"));
             rows.push_back(Tog(L"창·UI 요소 자동 감지", L"마우스를 올린 창·칸·단추에 테두리를 그려 누르기만 하면 고름", c.autoDetect));
             rows.push_back(Tog(L"돋보기", L"점 단위로 맞출 수 있게 마우스 둘레를 크게 보여 줌", c.magnifier));
-            rows.push_back(Tog(L"영역을 고르면 바로 그리기 도구", L"캡처 전에 화살표·네모·글자를 넣고 바로 복사", c.beforeMarkup));
             rows.push_back(Head(L"찍기"));
             rows.push_back(Tog(L"마우스 포인터 넣기", L"", c.includeCursor));
             rows.push_back(Tog(L"캡처하는 동안 바탕 화면 아이콘 숨기기", L"찍고 나면 다시 보임", c.hideDesktopIcons));
@@ -180,7 +190,7 @@ public:
             rows.push_back(Head(L"스크롤 캡처"));
             rows.push_back(ChoiceVals(L"최대 길이", L"이 길이가 되면 멈춤 (점)", {L"10,000", L"30,000", L"60,000", L"100,000"}, {10000, 30000, 60000, 100000}, c.scrollMax));
             break;
-        case 2:
+        case PageKeys:
             rows.push_back(Head(L"PrtScn 키"));
             rows.push_back(Tog(L"PrtScn 키를 깃털찰칵이 씀", L"PrtScn 영역 · Alt+PrtScn 창 · Shift+PrtScn 전체 화면 · Ctrl+PrtScn 모니터", c.usePrintScreen));
             rows.push_back(Head(L"캡처 단축키 (누르고 새 키 조합 입력 · Delete 지우기)"));
@@ -191,7 +201,7 @@ public:
                 Invalidate();
             }));
             break;
-        case 3: {
+        case PageOcr: {
             rows.push_back(Head(L"저장한 캡처 판독"));
             rows.push_back(Tog(L"저장한 캡처의 글자 자동 판독", L"깃털파인더와 보관함에서 그림 속 글자로 찾을 수 있게 됨", c.ocrEnabled));
             rows.push_back(Tog(L"판독 결과를 PNG 안에도 기록", L"파일을 옮기거나 MYBOX로 다른 PC에 가도 글자 정보가 따라감", c.embedOcr));
@@ -210,13 +220,13 @@ public:
             rows.push_back(Info(L"공용 검색 색인", std::wstring(buf) + L"\n" + idx::DbPath()));
             break;
         }
-        case 4:
+        case PagePrivacy:
             rows.push_back(Head(L"한국형 개인정보"));
             rows.push_back(Tog(L"개인정보로 보이는 글자 찾기", L"주민·외국인등록번호, 휴대폰·전화, 계좌, 카드, 사업자·법인등록번호, 여권, 운전면허, 차량번호, 이메일", c.piiDetect));
             rows.push_back(Tog(L"찾으면 알려 주기", L"캡처 직후 미리보기에 '가리기' 단추를 보여 줌. 누르면 가린 그림으로 다시 저장·복사", c.piiWarn));
             rows.push_back(Info(L"모든 판독은 이 PC 안에서만 함", L"글자 인식과 개인정보 찾기는 인터넷으로 보내지 않음"));
             break;
-        case 5:
+        case PageLibrary:
             rows.push_back(Head(L"보관함"));
             rows.push_back(ChoiceVals(L"목록에 보일 최대 개수", L"파일은 지우지 않음", {L"500장", L"2,000장", L"10,000장", L"100,000장"}, {500, 2000, 10000, 100000}, c.keepCount));
             rows.push_back(ChoiceVals(L"보일 기간", L"", {L"모두", L"최근 30일", L"최근 90일", L"최근 1년"}, {0, 30, 90, 365}, c.keepDays));
@@ -225,7 +235,7 @@ public:
             rows.push_back(ChoiceVals(L"보관 시간", L"", {L"5초", L"10초", L"20초", L"30초"}, {5, 10, 20, 30}, c.rewindSeconds));
             rows.push_back(ChoiceVals(L"메모리 한도", L"넘으면 오래된 장면부터 버림", {L"150MB", L"300MB", L"600MB"}, {150, 300, 600}, c.rewindMemMB));
             break;
-        case 6:
+        case PageTranslate:
             rows.push_back(Head(L"번역 덧씌우기"));
             rows.push_back(ChoiceRef(L"번역 방식", L"내 PC 번역 서버(LibreTranslate)를 먼저 권함 — 글이 밖으로 나가지 않음",
                                      {L"끔", L"내 PC 번역 서버", L"DeepL", L"구글 클라우드 번역"}, c.translateProvider));
@@ -238,17 +248,9 @@ public:
                                   [](int i) { const wchar_t* v[] = {L"ko", L"en", L"ja", L"zh"}; Cfg().translateTarget = v[std::clamp(i, 0, 3)]; }));
             rows.push_back(Tog(L"글자를 바깥 번역 서비스로 보내는 데 동의", L"DeepL·구글 또는 다른 PC의 번역 서버를 쓸 때만 필요함. 끄면 보내지 않음", c.translateConsent));
             break;
-        case 7: {
+        case PageGeneral: {
             rows.push_back(Head(L"화면"));
             rows.push_back(Choice(L"테마", L"", {L"윈도 설정 따라가기", L"밝게", L"어둡게"}, [] { return Cfg().theme; }, [](int v) { Cfg().theme = v; }));
-            rows.push_back(Head(L"시작"));
-            Row r;
-            r.kind = K::Toggle;
-            r.label = L"윈도를 켜면 깃털찰칵 실행";
-            r.desc = L"알림 영역에서 기다림";
-            r.getB = [] { return AutoStart(); };
-            r.setB = [](bool v) { SetAutoStart(v); };
-            rows.push_back(r);
             rows.push_back(Head(L"한글로 보내기"));
             rows.push_back(Tog(L"'그림 N. 제목' 캡션 넣기", L"열린 한글 문서의 그림 번호를 이어서 매김", c.hwpCaption));
             rows.push_back(ChoiceVals(L"그림 너비", L"표 칸 너비에 맞추려면 그 너비를 고르기 (편집 창 '한글' 단추에서도 고를 수 있음)",
@@ -269,6 +271,51 @@ public:
             break;
         }
         }
+        FinishBuild();
+    }
+
+    // 기본 동작 (처음 설정에도 씀): 실행하면 · 단축키 · 영역을 고르면 · 캡처하면
+    void BasicRows(bool wel) {
+        auto& c = Cfg();
+        if (wel)
+            rows.push_back(Info(L"자주 쓰는 방식을 먼저 정해 두기",
+                                L"모두 나중에 바꿀 수 있음 — 알림 영역 깃털찰칵 아이콘 → 설정, 편집 창 오른쪽 위 ⚙ 설정"));
+        rows.push_back(Head(L"캡처 단축키 (누르고 새 키 조합 입력 · Delete 지우기)"));
+        rows.push_back(Tog(L"PrtScn 키로 캡처", L"PrtScn 영역 · Alt+PrtScn 창 · Shift+PrtScn 전체 화면 · Ctrl+PrtScn 모니터", c.usePrintScreen));
+        for (int cmd : {(int)CmdRegion, (int)CmdWindow, (int)CmdFull}) rows.push_back(HotkeyRow(cmd));
+        if (!wel) rows.push_back(Button(L"다른 단축키", L"스크롤·글자 추출·고정·보관함 등 모든 단축키", L"모두 보기", [this] { page = PageKeys; Build(); }));
+        rows.push_back(Head(L"프로그램을 실행하면"));
+        rows.push_back(ChoiceRef(L"실행하면", L"시작 메뉴·바탕 화면 아이콘을 누를 때 (이미 켜져 있을 때 다시 눌러도 같음)",
+                                 {L"바로 영역 고르기", L"편집 창 (캡처 목록) 열기", L"창 고르기", L"전체 화면 바로 찍기", L"알림 영역에서 기다리기"}, c.launchAction));
+        rows.push_back(AutoStartRow());
+        if (!wel)
+            rows.push_back(ChoiceRef(L"창을 모두 닫으면", L"끝내면 단축키·PrtScn도 쉼 — 다시 쓸 때 아이콘으로 실행",
+                                     {L"알림 영역에서 단축키 기다리기", L"깃털찰칵 끝내기"}, c.closeAction));
+        rows.push_back(Head(L"영역을 고르면"));
+        rows.push_back(ChoiceRef(L"영역을 고르면", L"도구 막대: 그리기·편집 창·고정·한글 가운데 고름 (Enter는 저장)",
+                                 {L"도구 막대 보이기", L"바로 편집 창으로", L"바로 저장하고 끝내기"}, c.afterSelect));
+        if (!wel) rows.push_back(Tog(L"도구 막대에서 그리기 도구 먼저 고르기", L"영역을 고르면 바로 네모·화살표를 그릴 수 있게", c.beforeMarkup));
+        rows.push_back(Head(L"캡처하면"));
+        rows.push_back(ChoiceRef(L"캡처하면", L"늘 찍는 즉시 저장됨 · 편집 창: 오른쪽 캡처 목록 맨 위에 쌓이고 바로 편집",
+                                 {L"편집 창에 띄우기", L"구석 미리보기만", L"화면에 고정", L"저장만 (아무것도 안 띄움)"}, c.afterCapture));
+        rows.push_back(Tog(L"클립보드에도 복사", L"자동 저장과 함께 바로 붙여 넣을 수 있게", c.copyToClipboard));
+        if (wel) {
+            Row go = Button(L"준비 끝", L"누르면 '실행하면'에서 고른 대로 바로 시작", L"시작하기", [this] { PostMessageW(hwnd_, WM_CLOSE, 0, 0); });
+            go.primary = true;
+            rows.push_back(go);
+            return;
+        }
+        rows.push_back(Tog(L"화면 구석에 미리보기", L"'구석 미리보기만'일 때 — 끌어 놓기·편집·고정·한글로 보내기", c.showToast));
+        rows.push_back(ChoiceVals(L"미리보기 보이는 시간", L"", {L"4초", L"6초", L"10초", L"20초"}, {4, 6, 10, 20}, c.toastSeconds));
+        rows.push_back(Head(L"처음 설정"));
+        rows.push_back(Button(L"처음 설정 다시 보기", L"처음 실행할 때 나오는 안내 (단축키·실행하면·캡처하면)", L"열기", [this] {
+            welcome = true;
+            SetWindowTextW(hwnd_, L"깃털찰칵 시작하기");
+            Build();
+        }));
+    }
+
+    void FinishBuild() {
         // 글 칸 만들기
         for (auto& r : rows) {
             if (r.kind != K::Text) continue;
@@ -304,7 +351,8 @@ public:
     }
 
     // ── 배치 ──
-    const float kNavW = 210, kPad = 28;
+    const float kPad = 28;
+    float NavW() const { return welcome ? 0.f : 210.f; }
     float RowH(const Row& r) const {
         switch (r.kind) {
         case K::Header: return 46;
@@ -348,12 +396,15 @@ public:
         const auto& c = C();
         float W = ClientW(), H = ClientH();
         Fill(D2D1::RectF(0, 0, W, H), c.bg);
-        // 왼쪽 목록
-        Fill(D2D1::RectF(0, 0, kNavW, H), c.bgSub);
+        const float kNavW = NavW();
         auto ft = Format(19.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, TitleFont());
-        Text(L"설정", ft.Get(), D2D1::RectF(24, 18, kNavW, 56), c.text);
         auto fn = Format(13.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        for (int i = 0; i < kPageCount; ++i) {
+        // 왼쪽 목록 (처음 설정에는 없음)
+        if (!welcome) {
+            Fill(D2D1::RectF(0, 0, kNavW, H), c.bgSub);
+            Text(L"설정", ft.Get(), D2D1::RectF(24, 18, kNavW, 56), c.text);
+        }
+        for (int i = 0; i < (welcome ? 0 : kPageCount); ++i) {
             D2D1_RECT_F r = NavRect(i);
             if (i == page) FillRound(r, 10, c.accentSoft);
             else if (i == hoverNav_) FillRound(r, 10, c.hover);
@@ -362,7 +413,12 @@ public:
         }
         // 오른쪽 줄
         float x0 = kNavW + kPad;
-        Text(kPages[page], ft.Get(), D2D1::RectF(x0, 18 - scrollY, W - kPad, 56 - scrollY), c.text);
+        if (welcome) {
+            Emoji(L"1FAB6", D2D1::RectF(x0, 22 - scrollY, x0 + 30, 52 - scrollY));
+            Text(L"깃털찰칵 시작하기", ft.Get(), D2D1::RectF(x0 + 40, 18 - scrollY, W - kPad, 56 - scrollY), c.text);
+        } else {
+            Text(kPages[page], ft.Get(), D2D1::RectF(x0, 18 - scrollY, W - kPad, 56 - scrollY), c.text);
+        }
         dc_->PushAxisAlignedClip(D2D1::RectF(kNavW, 0, W, H), D2D1_ANTIALIAS_MODE_ALIASED);
         auto fh = Format(12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         auto fl = Format(14.f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
@@ -402,8 +458,13 @@ public:
                 break;
             }
             case K::Button:
-                FillRound(cr, 9, (int)i == hoverRow_ ? c.hoverStrong : c.hover);
-                Text(r.buttonText, fh.Get(), cr, c.text, DWRITE_TEXT_ALIGNMENT_CENTER);
+                if (r.primary) {
+                    FillRound(cr, 9, (int)i == hoverRow_ ? c.accentHover : c.accent);
+                    Text(r.buttonText, fh.Get(), cr, c.onAccent, DWRITE_TEXT_ALIGNMENT_CENTER);
+                } else {
+                    FillRound(cr, 9, (int)i == hoverRow_ ? c.hoverStrong : c.hover);
+                    Text(r.buttonText, fh.Get(), cr, c.text, DWRITE_TEXT_ALIGNMENT_CENTER);
+                }
                 break;
             case K::Hotkey: {
                 bool on = listening == r.cmd;
@@ -426,10 +487,10 @@ public:
         }
     }
 
-    D2D1_RECT_F NavRect(int i) const { return D2D1::RectF(12, 72 + i * 44.f, kNavW - 12, 72 + i * 44.f + 40); }
+    D2D1_RECT_F NavRect(int i) const { return D2D1::RectF(12, 72 + i * 44.f, NavW() - 12, 72 + i * 44.f + 40); }
 
     int RowAt(float x, float y) const {
-        if (x < kNavW) return -1;
+        if (x < NavW()) return -1;
         for (size_t i = 0; i < rows.size(); ++i) {
             float t = RowTop(i);
             if (y >= t && y < t + RowH(rows[i])) return (int)i;
@@ -453,7 +514,7 @@ public:
             POINT p{PxI(cr.left), PxI(cr.bottom + 4)};
             ClientToScreen(hwnd_, &p);
             int sel = ui::PopupMenu(hwnd_, p, items);
-            if (sel > 0) { r.setI(sel - 1); if (page == 7 && r.label == L"테마") ApplyTheme(); Build(); }
+            if (sel > 0) { r.setI(sel - 1); if (page == PageGeneral && r.label == L"테마") ApplyTheme(); Build(); }
             break;
         }
         case K::Button: if (r.click) r.click(); break;
@@ -525,7 +586,7 @@ public:
         case WM_MOUSEMOVE: {
             float x = GET_X_LPARAM(lp) / scale_, y = GET_Y_LPARAM(lp) / scale_;
             int hr = RowAt(x, y), hn = -1;
-            for (int i = 0; i < kPageCount; ++i) {
+            for (int i = 0; i < (welcome ? 0 : kPageCount); ++i) {
                 D2D1_RECT_F r = NavRect(i);
                 if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) hn = i;
             }
@@ -561,12 +622,20 @@ public:
             }
             return (LRESULT)brush_;
         }
-        case WM_CLOSE:
+        case WM_CLOSE: {
             if (listening) Listen(0);
             if (HWND f = GetFocus()) CommitEdit(f);
+            if (welcome && Cfg().setupVer < 1) { Cfg().setupVer = 1; Changed(); }
             ShowWindow(hwnd_, SW_HIDE);
-            RunOnUi([] { delete g_win; g_win = nullptr; });
+            std::function<void()> done = welcome ? std::move(onDone) : std::function<void()>();
+            onDone = nullptr;
+            RunOnUi([done] {
+                delete g_win;
+                g_win = nullptr;
+                if (done) done();
+            });
             return 0;
+        }
         case WM_NCDESTROY:
             if (font_) { DeleteObject(font_); font_ = nullptr; }
             if (brush_) { DeleteObject(brush_); brush_ = nullptr; }
@@ -583,18 +652,48 @@ public:
 } // namespace
 
 void Show(int page) {
+    page = std::clamp(page, 0, kPageCount - 1);
     if (g_win && g_win->hwnd()) {
-        if (g_win->page != page && page >= 0) { g_win->page = page; g_win->Build(); }
+        if (g_win->welcome) {
+            // 처음 설정 창이면 그대로 앞으로 (고른 것을 잃지 않게)
+        } else if (g_win->page != page) {
+            g_win->page = page;
+            g_win->Build();
+        }
         ShowWindow(g_win->hwnd(), SW_RESTORE);
         SetForegroundWindow(g_win->hwnd());
         return;
     }
     g_win = new Win();
-    if (!g_win->Create(std::clamp(page, 0, kPageCount - 1))) { delete g_win; g_win = nullptr; }
+    if (!g_win->Create(page)) { delete g_win; g_win = nullptr; }
 }
 
+void ShowWelcome(std::function<void()> done) {
+    if (g_win && g_win->hwnd()) {
+        // 열려 있는 설정 창을 처음 설정으로
+        g_win->welcome = true;
+        if (done) g_win->onDone = std::move(done);
+        SetWindowTextW(g_win->hwnd(), L"깃털찰칵 시작하기");
+        g_win->Build();
+        ShowWindow(g_win->hwnd(), SW_RESTORE);
+        SetForegroundWindow(g_win->hwnd());
+        return;
+    }
+    g_win = new Win();
+    g_win->onDone = std::move(done);
+    if (!g_win->Create(PageBasic, true)) {
+        auto d = std::move(g_win->onDone);
+        delete g_win;
+        g_win = nullptr;
+        if (d) d();
+    }
+}
+
+bool IsOpen() { return g_win && g_win->hwnd() && IsWindowVisible(g_win->hwnd()); }
+
 bool Shot(int page, const std::wstring& png) {
-    Show(page);
+    if (page < 0) ShowWelcome(nullptr);
+    else Show(page);
     if (!g_win) return false;
     MSG m;
     for (int i = 0; i < 20; ++i) {

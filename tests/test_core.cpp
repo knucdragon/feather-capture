@@ -592,6 +592,30 @@ static void TestNewTools() {
     CHECK(ss.find("curSz width=\"21260\"") != std::string::npos, "HWPX 그림 너비 75mm");
 }
 
+static void TestBasicSettings() {
+    printf("■ 기본 동작 설정 (실행하면·영역을 고르면·캡처하면·창을 닫으면·처음 설정)\n");
+    std::wstring ini = util::Join(Settings::Dir(), L"settings.ini");
+    std::vector<uint8_t> keep;
+    bool had = img::ReadFileBytes(ini, keep);
+    Settings a;
+    a.Load();
+    a.launchAction = 2; a.afterSelect = 1; a.afterCapture = 3; a.closeAction = 1; a.setupVer = 1;
+    a.Save();
+    Settings b;
+    b.Load();
+    CHECK(b.launchAction == 2 && b.afterSelect == 1 && b.afterCapture == 3 && b.closeAction == 1 && b.setupVer == 1, "기본 동작 저장·읽기");
+    // 엉뚱한 값은 범위 안으로
+    std::string bad = "launchAction=9\nafterSelect=-3\nafterCapture=7\ncloseAction=5\n";
+    img::WriteFileAtomic(ini, std::vector<uint8_t>(bad.begin(), bad.end()));
+    Settings c;
+    c.Load();
+    CHECK(c.launchAction == 4 && c.afterSelect == 0 && c.afterCapture == 3 && c.closeAction == 1 && c.setupVer == 0, "범위 밖 값은 고쳐 읽음");
+    Settings d;
+    CHECK(d.launchAction == 0 && d.afterSelect == 0 && d.afterCapture == 0 && d.closeAction == 0 && d.setupVer == 0, "처음 값: 영역·도구 막대·편집 창·알림 영역");
+    if (had) img::WriteFileAtomic(ini, keep);
+    else DeleteFileW(ini.c_str());
+}
+
 static void TestJsonClip() {
     printf("■ 번역 응답·클립보드 형식\n");
     CHECK(tr::JsonString(L"가\"\\\n") == "\"가\\\"\\\\\\n\"", "JSON 문자열 만들기");
@@ -622,6 +646,7 @@ int wmain() {
     TestAiModule();
     TestHwpPptx();
     TestNewTools();
+    TestBasicSettings();
     TestJsonClip();
 #if defined(_MSC_VER)
     TestOcrEngine();

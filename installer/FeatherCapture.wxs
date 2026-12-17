@@ -46,6 +46,8 @@
                   Target="[INSTALLFOLDER]FeatherCapture.exe" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon" />
         <Shortcut Id="StartMenuLibrary" Name="깃털찰칵 보관함" Description="캡처한 그림을 글자로 찾기"
                   Target="[INSTALLFOLDER]FeatherCapture.exe" Arguments="/library" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon" />
+        <Shortcut Id="StartMenuSettings" Name="깃털찰칵 설정" Description="실행하면·캡처하면·단축키·저장 폴더"
+                  Target="[INSTALLFOLDER]FeatherCapture.exe" Arguments="/settings" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon" />
         <RegistryValue Root="HKCU" Key="Software\FeatherCapture" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
       </Component>
       <!-- 윈도 시작 프로그램 등록은 프로그램이 직접 함 (설치할 때 고른 대로, 설정에서 켜고 끔) -->

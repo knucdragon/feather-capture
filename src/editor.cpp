@@ -42,14 +42,14 @@ enum class Mode { Draw, Crop, Rewrite, AiErase };
 
 enum Id : int {
     IToolFirst = 100,       // + (int)Tool
-    IUndo = 200, IRedo, IPanel, IDecor, IMore, IPin, IHwp, ICopy, ISaveAs,
+    IUndo = 200, IRedo, IPanel, IDecor, IMore, IPin, IHwp, ICopy, ISaveAs, ISettings,
     IColorFirst = 300, IWidthFirst = 320, IFill = 330,
     ICropApply = 340, ICropCancel, IModeDone, IEraseApply,
     IZoomOut = 360, IZoomFit, IZoomIn, IZoomLabel, IStatusFile,
     IPanelClose = 380, ICopyAll, ICopyFlat, ICopyTable, IPii, IQr, ITranslate,
     // 더 보기 메뉴
     MRewrite = 500, MSimplify, MPii, MTranslate, MQr, MTable, MRotL, MRotR, MFlip, MHalf, MDouble,
-    MAiBg, MAiUp, MAiErase, MEvidence, MRestore, MFolder, MSaveAs, MAiInfo, MWatermark, MWmSettings, MRecapture,
+    MAiBg, MAiUp, MAiErase, MEvidence, MRestore, MFolder, MSaveAs, MAiInfo, MWatermark, MWmSettings, MRecapture, MSettings,
     // 꾸미기 메뉴
     DBg = 600, DPadS = 620, DPadM, DPadL, DRad0 = 630, DRadS, DRadM, DRadL, DShadow = 640, DBalance, DApply,
     // 새 캡처 (위 막대)
@@ -150,6 +150,7 @@ bool FindSameWindow(const store::Meta& m, const RECT& old, RECT& out) {
 
 // 편집 창에서 '새 캡처'를 누르면 부름 (app이 정함)
 std::function<void(int)> g_capture;
+std::function<void()> g_closed;          // 편집 창을 닫으면 ('창을 모두 닫으면 끝내기')
 
 // 파일을 끌어 다른 프로그램(카톡·메일·한글·탐색기)에 놓기
 void DragFile(HWND hwnd, const std::wstring& path) {
@@ -750,7 +751,7 @@ public:
             add(BPpt, L"1F4CA", L"PowerPoint로 묶기");
             add(BMergeV, L"2195", L"세로로 이어 붙이기");
             add(BMergeH, L"2194", L"가로로 이어 붙이기");
-            add(BClear, L"2716", L"고르기 그만");
+            add(BClear, L"274C", L"고르기 그만");
             m.push_back(ui::MenuItem::Sep());
         }
         add(LCopy, L"1F4CB", L"복사");
@@ -1058,7 +1059,7 @@ public:
         std::wstring t = WatermarkText(meta.timeMs);
         if (t.empty()) {
             ui::Info(hwnd_, L"워터마크 글이 비어 있음", L"설정 → 일반 → 워터마크에서 넣을 글을 정하기", false, L"2139");
-            settingswnd::Show(7);
+            settingswnd::Show(settingswnd::PageGeneral);
             return;
         }
         EndText(true);
@@ -1482,6 +1483,8 @@ public:
         add(MRestore, L"23EA", L"원본으로 되돌리기", L"", !hasOrig);
         add(MFolder, L"1F4C2", L"폴더에서 보기", L"", path.empty());
         add(MSaveAs, L"1F4BE", L"다른 이름으로 저장", L"Ctrl+S");
+        items.push_back(ui::MenuItem::Sep());
+        add(MSettings, L"2699", L"설정 (실행하면·캡처하면·단축키)");
         int r = ui::PopupMenu(hwnd_, BtnScreenPoint(IMore), items);
         switch (r) {
         case MRewrite: SetMode(Mode::Rewrite); break;
@@ -1497,7 +1500,8 @@ public:
         case MDouble: Resize(2.f); break;
         case MEvidence: Evidence(); break;
         case MWatermark: InsertWatermark(); break;
-        case MWmSettings: settingswnd::Show(7); break;
+        case MWmSettings: settingswnd::Show(settingswnd::PageGeneral); break;
+        case MSettings: settingswnd::Show(settingswnd::PageBasic); break;
         case MRecapture: Recapture(cur_); break;
         case MAiBg: AiBackground(); break;
         case MAiUp: AiUpscale(); break;
@@ -1653,6 +1657,10 @@ public:
         btns_.push_back({IRedo, D2D1::RectF(x, y, x + bs, y + bs), L"다시 하기 (Ctrl+Y)", !doc.CanRedo()});
         float rx = W - 12;
         const float copyW = 72;
+        // 맨 오른쪽: 설정 (기본 동작·단축키·저장 폴더)
+        const float setW = W < 960 ? bs : 66;   // 창이 좁으면 아이콘만
+        btns_.push_back({ISettings, D2D1::RectF(rx - setW, y, rx, y + bs), L"설정 — 실행하면·캡처하면·단축키·저장 폴더"});
+        rx -= setW + 10;
         std::vector<std::pair<int, std::wstring>> right = {{ICopy, L"복사 (Ctrl+C)"}, {ISaveAs, L"다른 이름으로 저장 (Ctrl+S)"},
                                                            {IHwp, L"한글 문서로 보내기 — 그림 너비 고르기 (Ctrl+H는 지난 너비로 바로)"}, {IPin, L"화면에 고정 (Ctrl+P)"},
                                                            {IMore, L"더 보기"}, {IDecor, L"꾸미기"}, {IPanel, L"글자 뽑기 (Ctrl+T)"}};
@@ -1875,6 +1883,7 @@ public:
         case IPanel: TogglePanel(!panel_); break;
         case IDecor: Decorate(); break;
         case IMore: MoreMenu(); break;
+        case ISettings: settingswnd::Show(settingswnd::PageBasic); break;
         case IPin: Pin(); break;
         case IHwp: HwpMenu(); break;
         case ICopy: Copy(); break;
@@ -2130,6 +2139,17 @@ public:
         Tool t = (Tool)(b.id - IToolFirst);
         bool on = isTool && ((mode_ == Mode::Crop && t == Tool::Crop) || (mode_ == Mode::Draw && ia_.tool == t));
         if (b.id == IPanel) on = panel_;
+        if (b.id == ISettings) {
+            FillRound(b.r, 9, h ? c.hoverStrong : c.bgSub);
+            StrokeRound(b.r, 9, c.line, 1.f);
+            float cy = (b.r.top + b.r.bottom) / 2;
+            float cx0 = (b.r.left + b.r.right) / 2;
+            if (b.r.right - b.r.left < 50) { Emoji(L"2699", D2D1::RectF(cx0 - 10, cy - 10, cx0 + 10, cy + 10)); return; }
+            Emoji(L"2699", D2D1::RectF(b.r.left + 9, cy - 9, b.r.left + 27, cy + 9));
+            auto f = Format(13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+            Text(L"설정", f.Get(), D2D1::RectF(b.r.left + 31, b.r.top, b.r.right - 4, b.r.bottom), c.text);
+            return;
+        }
         if (b.id == ICopy) {
             FillRound(b.r, 9, h ? c.accentHover : c.accent);
             auto f = Format(13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
@@ -2701,6 +2721,7 @@ LRESULT Editor::OnMessage(UINT msg, WPARAM wp, LPARAM lp) {
         SaveStashed();
         ShowWindow(hwnd_, SW_HIDE);
         Remove(id);
+        if (g_closed) RunOnUi([] { if (g_closed) g_closed(); });
         return 0;
     case WM_NCDESTROY:
         if (textFont_) { DeleteObject(textFont_); textFont_ = nullptr; }
@@ -2809,6 +2830,18 @@ void RestoreAfterCapture() {
 bool IsOpen() { return Workspace() != nullptr; }
 
 void SetCaptureHandler(std::function<void(int)> fn) { g_capture = std::move(fn); }
+void SetClosedHandler(std::function<void()> fn) { g_closed = std::move(fn); }
+
+bool ShowWorkspace() {
+    if (Editor* e = Workspace()) {
+        e->RestoreWindow();
+        return true;
+    }
+    // 가장 최근 캡처를 열면 오른쪽 목록에 지난 캡처가 모두 나옴
+    for (auto& r : idx::Recent(20))
+        if (GetFileAttributesW(r.path.c_str()) != INVALID_FILE_ATTRIBUTES && OpenFile(r.path)) return true;
+    return false;
+}
 
 int Count() { return (int)g_eds.size(); }
 

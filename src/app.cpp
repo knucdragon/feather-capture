@@ -56,11 +56,12 @@ std::set<std::wstring> g_piiWatch;     // 판독이 끝나면 개인정보를 �
 int g_delayLeft = 0;
 bool g_pinNext = false;                 // 다음 캡처를 바로 핀으로
 bool g_shotMode = false;
-bool g_welcome = false;                 // 처음 실행 안내 (첫 영역 고르기가 끝난 뒤)
+ULONGLONG g_lastCmd = 0;                // 마지막으로 캡처 명령을 받은 때 ('끝내기' 판단용)
+void MaybeExit();
 
 void ShowWelcome() {
-    toast::Notice(L"1FAB6", L"깃털찰칵 준비 완료 — PrtScn 또는 Ctrl+Shift+C로 캡처, 알림 영역 아이콘에 모든 기능", 8, L"설정",
-                  [] { settingswnd::Show(0); });
+    toast::Notice(L"1FAB6", L"깃털찰칵 준비 완료 — 단축키로 캡처, 알림 영역 아이콘에 모든 기능", 8, L"설정",
+                  [] { settingswnd::Show(settingswnd::PageBasic); });
 }
 
 // ── 단축키 ──
@@ -265,7 +266,7 @@ void OcrCopy(const img::Image& im) {
             if (t.empty()) {
                 if (!ocr::Available()) toast::Notice(L"26A0", L"이 PC에는 윈도 글자 인식 엔진이 없음", 5);
                 else if (!ocr::KoreanAvailable()) toast::Notice(L"1F50D", L"글자를 찾지 못함 — 한국어 인식이 설치되어 있지 않음", 6, L"설치 방법",
-                                                                [] { settingswnd::Show(3); });
+                                                                [] { settingswnd::Show(settingswnd::PageOcr); });
                 else toast::Notice(L"1F50D", L"글자를 찾지 못함");
                 return;
             }
@@ -354,13 +355,17 @@ void Finish(img::Image image, annot::Doc doc, RECT screen, store::Meta meta, ov:
     if (path.empty()) { ui::Info(nullptr, L"저장하지 못함", L"저장 폴더와 임시 폴더 모두에 쓸 수 없음", true, L"26A0"); return; }
     // 그린 것은 다시 열어도 고칠 수 있게 따로 보관
     if (!doc.shapes.empty() && doc.base.w == image.w && doc.base.h == image.h) annot::SaveLayers(path, doc, image);
-    if (fallback) toast::Notice(L"26A0", L"저장 폴더에 쓸 수 없어 임시 폴더에 저장함 — 설정에서 폴더를 확인", 6, L"설정", [] { settingswnd::Show(0); });
+    if (fallback) toast::Notice(L"26A0", L"저장 폴더에 쓸 수 없어 임시 폴더에 저장함 — 설정에서 폴더를 확인", 6, L"설정", [] { settingswnd::Show(settingswnd::PageSave); });
     if (Cfg().copyToClipboard) img::ToClipboard(g_main, image);
     if (Cfg().piiDetect && Cfg().piiWarn && Cfg().ocrEnabled) g_piiWatch.insert(util::Lower(path));
     library::OnIndexChanged();
     POINT center{(screen.left + screen.right) / 2, (screen.top + screen.bottom) / 2};
+    // '캡처하면' 설정: 0 편집 창 1 구석 미리보기 2 화면에 고정 3 저장만
+    int after = Cfg().afterCapture;
+    if (action == ov::Action::Done && after == 2) action = ov::Action::Pin;
+    bool quiet = action == ov::Action::Done && after == 3;
     // 편집 창으로 가지 않는 캡처도 열린 편집 창의 목록에는 올려 둠
-    bool toEditor = action == ov::Action::Edit || (action == ov::Action::Done && Cfg().afterCapture == 0);
+    bool toEditor = action == ov::Action::Edit || (action == ov::Action::Done && after == 0);
     if (!toEditor) {
         editor::NoteCapture(path, meta, image.w, image.h);
         editor::RestoreAfterCapture();
@@ -386,12 +391,14 @@ void Finish(img::Image image, annot::Doc doc, RECT screen, store::Meta meta, ov:
         break;
     }
     default:
+        if (quiet) break;   // 저장만: 아무것도 안 띄움
         if (Cfg().showToast) {
             auto im = std::make_shared<img::Image>(image);
             toast::Show(path, image, center, [path, im, meta](int act) { ToastAct(path, *im, meta, act); });
         }
         break;
     }
+    MaybeExit();
 }
 
 store::Meta MetaFor(const std::shared_ptr<cap::Snapshot>& snap, RECT screen) {
@@ -411,8 +418,7 @@ store::Meta MetaFor(const std::shared_ptr<cap::Snapshot>& snap, RECT screen) {
 void OnOverlay(ov::Result& r) {
     using ov::Action;
     using ov::Purpose;
-    if (g_welcome) { g_welcome = false; ShowWelcome(); }
-    if (r.action == Action::Cancel) { g_pinNext = false; editor::RestoreAfterCapture(); return; }
+    if (r.action == Action::Cancel) { g_pinNext = false; editor::RestoreAfterCapture(); MaybeExit(); return; }
     if (r.action == Action::Color) { CopyColor(r.color, r.colorRgb ? 1 : 0); editor::RestoreAfterCapture(); return; }
     if (r.action == Action::Ocr) { OcrCopy(r.image); editor::RestoreAfterCapture(); return; }
     store::Meta meta = MetaFor(r.snap, r.screen);
@@ -486,6 +492,53 @@ std::vector<std::wstring> SplitArgs(const std::wstring& cmd) {
     return out;
 }
 
+// 단축키 안내 글 (PrtScn 또는 영역 단축키)
+std::wstring KeyHint() {
+    std::wstring k;
+    if (Cfg().usePrintScreen) k = L"PrtScn";
+    if (!Cfg().keys[CmdRegion].empty()) k += (k.empty() ? L"" : L" 또는 ") + HotkeyText(Cfg().keys[CmdRegion]);
+    return k.empty() ? L"알림 영역 아이콘" : k;
+}
+
+// 프로그램 아이콘으로 실행했을 때 ('기본 동작 → 실행하면')
+void LaunchAction() {
+    switch (Cfg().launchAction) {
+    case 1:
+        if (!editor::ShowWorkspace()) {
+            toast::Notice(L"1F4F7", L"아직 캡처가 없음 — 영역을 골라 첫 캡처를 찍기", 5);
+            Command(CmdRegion);
+        }
+        break;
+    case 2: Command(CmdWindow); break;
+    case 3: Command(CmdFull); break;
+    case 4:
+        toast::Notice(L"1FAB6", L"알림 영역에서 기다리는 중 — " + KeyHint() + L"로 캡처", 6, L"설정",
+                      [] { settingswnd::Show(settingswnd::PageBasic); });
+        break;
+    default: Command(CmdRegion); break;
+    }
+}
+
+// '창을 모두 닫으면 → 끝내기'일 때: 열린 창이 하나도 없으면 끝냄
+void MaybeExit() {
+    if (Cfg().closeAction != 1 || g_shotMode) return;
+    // 창이 닫히는 중일 수 있어 조금 뒤에 확인 (창이 남아 있으면 닫힐 때까지 다시 봄)
+    SetTimer(g_main, 102, 600, nullptr);
+}
+// 깃털찰칵의 보이는 창(편집·보관함·설정·고정·미리보기·스크롤 등)이 하나라도 있는지
+bool AnyWindowOpen() {
+    if (g_delayLeft > 0 || ov::Active()) return true;
+    struct C { DWORD pid; bool any; } c{GetCurrentProcessId(), false};
+    EnumWindows([](HWND h, LPARAM lp) -> BOOL {
+        auto* c = (C*)lp;
+        DWORD p = 0;
+        GetWindowThreadProcessId(h, &p);
+        if (p == c->pid && h != g_main && IsWindowVisible(h)) { c->any = true; return FALSE; }
+        return TRUE;
+    }, (LPARAM)&c);
+    return c.any;
+}
+
 // 다른 실행에서 넘어온 명령 (또는 처음 시작 인자)
 void HandleArgs(const std::vector<std::wstring>& args, bool startup) {
     for (size_t i = 0; i < args.size(); ++i) {
@@ -500,8 +553,11 @@ void HandleArgs(const std::vector<std::wstring>& args, bool startup) {
         else if (a == L"/reload") { Cfg().Load(); ApplySettings(); }
         else if (!startup && a.size() && a[0] != L'/') editor::OpenFile(args[i]);
     }
-    // 이미 떠 있는데 다시 실행: 바로 영역 지정
-    if (!startup && args.empty()) Command(CmdRegion);
+    // 이미 떠 있는데 다시 실행: '실행하면' 설정대로 (처음 설정 중이면 그 창을 앞으로)
+    if (!startup && args.empty()) {
+        if (Cfg().setupVer < 1 && settingswnd::IsOpen()) settingswnd::ShowWelcome(nullptr);
+        else LaunchAction();
+    }
 }
 
 LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -541,9 +597,15 @@ LRESULT CALLBACK MainProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_TIMER:
+        if (w == 102) {
+            KillTimer(h, 102);
+            if (Cfg().closeAction != 1) return 0;
+            if (AnyWindowOpen() || GetTickCount64() - g_lastCmd < 3000) SetTimer(h, 102, 1500, nullptr);
+            else Quit();
+        }
         if (w == 101) {
             KillTimer(h, 101);
-            toast::Notice(L"1F50D", L"한국어 글자 인식이 설치되어 있지 않아 지금은 영어만 읽음", 8, L"설치 방법", [] { settingswnd::Show(3); });
+            toast::Notice(L"1F50D", L"한국어 글자 인식이 설치되어 있지 않아 지금은 영어만 읽음", 8, L"설치 방법", [] { settingswnd::Show(settingswnd::PageOcr); });
         }
         if (w == 100) {
             if (--g_delayLeft <= 0) { KillTimer(h, 100); toast::Hide(); StartOverlay(ov::Purpose::Capture); }
@@ -744,9 +806,11 @@ int Shots(const std::wstring& dir) {
     shot(L"알림", toast::ShotNotice(util::Join(dir, L"05-알림.png")));
     shot(L"핀", pin::Shot(img::Crop(sample, RECT{240, 150, 700, 300}), util::Join(dir, L"06-화면 고정.png")));
     shot(L"보관함", library::Shot(util::Join(dir, L"07-보관함.png")));
-    shot(L"설정 저장", settingswnd::Shot(0, util::Join(dir, L"08-설정 저장.png")));
-    shot(L"설정 단축키", settingswnd::Shot(2, util::Join(dir, L"09-설정 단축키.png")));
-    shot(L"설정 글자 인식", settingswnd::Shot(3, util::Join(dir, L"10-설정 글자 인식.png")));
+    shot(L"처음 설정", settingswnd::Shot(-1, util::Join(dir, L"07a-처음 설정.png")));
+    shot(L"설정 기본 동작", settingswnd::Shot(settingswnd::PageBasic, util::Join(dir, L"07b-설정 기본 동작.png")));
+    shot(L"설정 저장", settingswnd::Shot(settingswnd::PageSave, util::Join(dir, L"08-설정 저장.png")));
+    shot(L"설정 단축키", settingswnd::Shot(settingswnd::PageKeys, util::Join(dir, L"09-설정 단축키.png")));
+    shot(L"설정 글자 인식", settingswnd::Shot(settingswnd::PageOcr, util::Join(dir, L"10-설정 글자 인식.png")));
     shot(L"전후 비교", compare::Shot(sample, changed, util::Join(dir, L"11-전후 비교.png")));
     shot(L"판서 막대", drawboard::ShotToolbar(util::Join(dir, L"12-화면 판서 막대.png")));
     shot(L"되감기", replay::Shot(util::Join(dir, L"13-되감기.png")));
@@ -795,6 +859,7 @@ HWND Hwnd() { return g_main; }
 
 void Command(int cmd) {
     using P = ov::Purpose;
+    g_lastCmd = GetTickCount64();
     if (ov::Active()) return;
     switch (cmd) {
     case CmdRegion: StartOverlay(P::Capture); break;
@@ -918,6 +983,7 @@ int Main(HINSTANCE inst, const std::wstring& cmdline) {
     });
     settingswnd::SetApplyHandler([] { ApplySettings(); });
     editor::SetCaptureHandler([](int c) { Command(c); });
+    editor::SetClosedHandler([] { MaybeExit(); });
     // 설정 창에서 새 단축키를 받는 동안은 등록한 단축키를 잠시 풀어 둠 (안 그러면 키가 설정 창까지 오지 않음)
     settingswnd::SetSuspendHandler([](bool on) {
         if (on) { for (int c = 1; c < CmdCount; ++c) UnregisterHotKey(g_main, c); }
@@ -947,16 +1013,18 @@ int Main(HINSTANCE inst, const std::wstring& cmdline) {
 
     bool tray = false;
     for (auto& a : args) tray |= util::Lower(a) == L"/tray";
-    // 직접 실행하면(시작 메뉴·바탕 화면) 바로 영역 지정 — 윈도 시작 때 자동 실행(/tray)은 알림 영역에만
-    bool startCapture = !tray && args.empty();
+    // 직접 실행하면(시작 메뉴·바탕 화면) '실행하면' 설정대로 — 윈도 시작 때 자동 실행(/tray)은 알림 영역에만
+    bool direct = !tray && args.empty();
+    // 처음 설정을 아직 안 했으면(새로 설치·이번 판으로 업데이트) 먼저 단축키·실행 방식을 정함
+    bool setup = direct && Cfg().setupVer < 1;
     if (Cfg().fresh) {
         Cfg().Save();
-        if (startCapture) g_welcome = true;
-        else ShowWelcome();
+        if (!direct) ShowWelcome();
         if (!ocr::KoreanAvailable()) SetTimer(g_main, 101, 9000, nullptr);
     }
     HandleArgs(args, true);
-    if (startCapture) RunOnUi([] { Command(CmdRegion); });
+    if (setup) RunOnUi([] { settingswnd::ShowWelcome([] { LaunchAction(); }); });
+    else if (direct) RunOnUi([] { LaunchAction(); });
 
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {
