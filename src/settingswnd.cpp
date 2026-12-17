@@ -142,7 +142,10 @@ public:
         RECT wa = mi.rcWork;
         float s = DpiScale(nullptr);
         int w = (int)(880 * s), h = std::min((int)(700 * s), (int)(wa.bottom - wa.top - 40));
-        if (welcome) w = (int)(720 * s);
+        if (welcome) {
+            w = (int)(720 * s);
+            h = std::min((int)(820 * s), (int)(wa.bottom - wa.top - 40));
+        }
         if (!CreateTop(welcome ? L"깃털찰칵 시작하기" : L"설정 — 깃털찰칵", WS_OVERLAPPEDWINDOW & ~WS_MAXIMIZEBOX, 0, nullptr, wa.left + (wa.right - wa.left - w) / 2,
                        wa.top + (wa.bottom - wa.top - h) / 2, w, h))
             return false;
@@ -277,9 +280,6 @@ public:
     // 기본 동작 (처음 설정에도 씀): 실행하면 · 단축키 · 영역을 고르면 · 캡처하면
     void BasicRows(bool wel) {
         auto& c = Cfg();
-        if (wel)
-            rows.push_back(Info(L"자주 쓰는 방식을 먼저 정해 두기",
-                                L"모두 나중에 바꿀 수 있음 — 알림 영역 깃털찰칵 아이콘 → 설정, 편집 창 오른쪽 위 ⚙ 설정"));
         rows.push_back(Head(L"캡처 단축키 (누르고 새 키 조합 입력 · Delete 지우기)"));
         rows.push_back(Tog(L"PrtScn 키로 캡처", L"PrtScn 영역 · Alt+PrtScn 창 · Shift+PrtScn 전체 화면 · Ctrl+PrtScn 모니터", c.usePrintScreen));
         for (int cmd : {(int)CmdRegion, (int)CmdWindow, (int)CmdFull}) rows.push_back(HotkeyRow(cmd));
@@ -299,12 +299,7 @@ public:
         rows.push_back(ChoiceRef(L"캡처하면", L"늘 찍는 즉시 저장됨 · 편집 창: 오른쪽 캡처 목록 맨 위에 쌓이고 바로 편집",
                                  {L"편집 창에 띄우기", L"구석 미리보기만", L"화면에 고정", L"저장만 (아무것도 안 띄움)"}, c.afterCapture));
         rows.push_back(Tog(L"클립보드에도 복사", L"자동 저장과 함께 바로 붙여 넣을 수 있게", c.copyToClipboard));
-        if (wel) {
-            Row go = Button(L"준비 끝", L"누르면 '실행하면'에서 고른 대로 바로 시작", L"시작하기", [this] { PostMessageW(hwnd_, WM_CLOSE, 0, 0); });
-            go.primary = true;
-            rows.push_back(go);
-            return;
-        }
+        if (wel) return;   // '시작하기'는 아래 고정 막대에
         rows.push_back(Tog(L"화면 구석에 미리보기", L"'구석 미리보기만'일 때 — 끌어 놓기·편집·고정·한글로 보내기", c.showToast));
         rows.push_back(ChoiceVals(L"미리보기 보이는 시간", L"", {L"4초", L"6초", L"10초", L"20초"}, {4, 6, 10, 20}, c.toastSeconds));
         rows.push_back(Head(L"처음 설정"));
@@ -366,7 +361,11 @@ public:
         return y;
     }
     float ContentH() const { float h = 76; for (auto& r : rows) h += RowH(r); return h + 30; }
-    float MaxScroll() const { return std::max(0.f, ContentH() - ClientH()); }
+    // 처음 설정: 아래에 늘 보이는 '시작하기' 막대
+    float FootH() const { return welcome ? 68.f : 0.f; }
+    D2D1_RECT_F FootBtn() const { float W = ClientW(), H = ClientH(); return D2D1::RectF(W - kPad - 150, H - 54, W - kPad, H - 14); }
+    bool hoverFoot_ = false;
+    float MaxScroll() const { return std::max(0.f, ContentH() - (ClientH() - FootH())); }
     D2D1_RECT_F ControlRect(size_t i) const {
         const Row& r = rows[i];
         float top = RowTop(i), h = RowH(r), right = ClientW() - kPad;
@@ -384,7 +383,7 @@ public:
         for (size_t i = 0; i < rows.size(); ++i) {
             if (!rows[i].edit) continue;
             D2D1_RECT_F r = ControlRect(i);
-            bool vis = r.top >= 64 && r.bottom <= ClientH();
+            bool vis = r.top >= 64 && r.bottom <= ClientH() - FootH();
             MoveWindow(rows[i].edit, PxI(r.left + 12), PxI(r.top + 9), PxI(r.right - r.left - 24), PxI(r.bottom - r.top - 16), TRUE);
             ShowWindow(rows[i].edit, vis ? SW_SHOWNA : SW_HIDE);
         }
@@ -414,12 +413,14 @@ public:
         // 오른쪽 줄
         float x0 = kNavW + kPad;
         if (welcome) {
-            Emoji(L"1FAB6", D2D1::RectF(x0, 22 - scrollY, x0 + 30, 52 - scrollY));
-            Text(L"깃털찰칵 시작하기", ft.Get(), D2D1::RectF(x0 + 40, 18 - scrollY, W - kPad, 56 - scrollY), c.text);
+            Emoji(L"1FAB6", D2D1::RectF(x0, 16 - scrollY, x0 + 30, 46 - scrollY));
+            Text(L"깃털찰칵 시작하기", ft.Get(), D2D1::RectF(x0 + 40, 12 - scrollY, W - kPad, 50 - scrollY), c.text);
+            auto fs = Format(12.5f);
+            Text(L"자주 쓰는 방식을 먼저 정해 두기 — 모두 나중에 바꿀 수 있음", fs.Get(), D2D1::RectF(x0 + 40, 46 - scrollY, W - kPad, 68 - scrollY), c.text2);
         } else {
             Text(kPages[page], ft.Get(), D2D1::RectF(x0, 18 - scrollY, W - kPad, 56 - scrollY), c.text);
         }
-        dc_->PushAxisAlignedClip(D2D1::RectF(kNavW, 0, W, H), D2D1_ANTIALIAS_MODE_ALIASED);
+        dc_->PushAxisAlignedClip(D2D1::RectF(kNavW, 0, W, H - FootH()), D2D1_ANTIALIAS_MODE_ALIASED);
         auto fh = Format(12.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         auto fl = Format(14.f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         auto fd = WrapFormat(12.f);
@@ -480,17 +481,30 @@ public:
             }
         }
         dc_->PopAxisAlignedClip();
-        float ms = MaxScroll();
+        float ms = MaxScroll(), vh = H - FootH();
         if (ms > 0) {
-            float bar = std::max(30.f, H * H / ContentH()), by = (H - bar) * scrollY / ms;
+            float bar = std::max(30.f, vh * vh / ContentH()), by = (vh - bar) * scrollY / ms;
             FillRound(D2D1::RectF(W - 8, by, W - 4, by + bar), 2, c.text3, 0.5f);
+        }
+        if (welcome) {
+            // 아래 고정 막대: 안내 + 시작하기
+            D2D1_RECT_F fr = D2D1::RectF(0, H - FootH(), W, H);
+            Fill(fr, c.bgSub);
+            Fill(D2D1::RectF(0, fr.top, W, fr.top + 1), c.line);
+            D2D1_RECT_F b = FootBtn();
+            auto fd2 = WrapFormat(12.f);
+            TextTop(L"나중에 바꾸기: 알림 영역 깃털찰칵 아이콘 → 설정, 편집 창 오른쪽 위 ⚙ 설정, 시작 메뉴 '깃털찰칵 설정'", fd2.Get(),
+                    D2D1::RectF(kPad, b.top - 2, b.left - 20, b.bottom + 4), c.text2);
+            FillRound(b, 10, hoverFoot_ ? c.accentHover : c.accent);
+            auto fb = Format(14.5f, DWRITE_FONT_WEIGHT_BOLD);
+            Text(L"시작하기", fb.Get(), b, c.onAccent, DWRITE_TEXT_ALIGNMENT_CENTER);
         }
     }
 
     D2D1_RECT_F NavRect(int i) const { return D2D1::RectF(12, 72 + i * 44.f, NavW() - 12, 72 + i * 44.f + 40); }
 
     int RowAt(float x, float y) const {
-        if (x < NavW()) return -1;
+        if (x < NavW() || y >= ClientH() - FootH()) return -1;
         for (size_t i = 0; i < rows.size(); ++i) {
             float t = RowTop(i);
             if (y >= t && y < t + RowH(rows[i])) return (int)i;
@@ -590,21 +604,24 @@ public:
                 D2D1_RECT_F r = NavRect(i);
                 if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) hn = i;
             }
-            if (hr != hoverRow_ || hn != hoverNav_) { hoverRow_ = hr; hoverNav_ = hn; Invalidate(); }
+            D2D1_RECT_F fb = FootBtn();
+            bool hf = welcome && x >= fb.left && x < fb.right && y >= fb.top && y < fb.bottom;
+            if (hr != hoverRow_ || hn != hoverNav_ || hf != hoverFoot_) { hoverRow_ = hr; hoverNav_ = hn; hoverFoot_ = hf; Invalidate(); }
             TRACKMOUSEEVENT t{sizeof(t), TME_LEAVE, hwnd_, 0};
             TrackMouseEvent(&t);
             return 0;
         }
-        case WM_MOUSELEAVE: hoverRow_ = hoverNav_ = -1; Invalidate(); return 0;
+        case WM_MOUSELEAVE: hoverRow_ = hoverNav_ = -1; hoverFoot_ = false; Invalidate(); return 0;
         case WM_LBUTTONDOWN:
             SetFocus(hwnd_);
+            if (hoverFoot_) { if (listening) Listen(0); PostMessageW(hwnd_, WM_CLOSE, 0, 0); return 0; }
             if (hoverNav_ >= 0 && hoverNav_ != page) { page = hoverNav_; Build(); return 0; }
             if (hoverRow_ >= 0) { if (listening && rows[hoverRow_].kind != K::Hotkey) Listen(0); ClickRow(hoverRow_); }
             else if (listening) Listen(0);
             return 0;
         case WM_KEYDOWN: case WM_SYSKEYDOWN:
             if (KeyForHotkey((UINT)wp)) return 0;
-            if (wp == VK_ESCAPE) { PostMessageW(hwnd_, WM_CLOSE, 0, 0); return 0; }
+            if (wp == VK_ESCAPE || (welcome && wp == VK_RETURN)) { PostMessageW(hwnd_, WM_CLOSE, 0, 0); return 0; }
             break;
         case WM_COMMAND:
             if (HIWORD(wp) == EN_KILLFOCUS) { CommitEdit((HWND)lp); Invalidate(); }
